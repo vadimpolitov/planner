@@ -1,10 +1,10 @@
-const CACHE_NAME = "ritm-app-shell-v25";
+const CACHE_NAME = "ritm-app-shell-v26";
 const CHARACTER_SCENES = ["achievement", "disappointed", "exercise-complete", "measurement", "personal-progress", "rest-complete", "rest", "support", "surprised", "thoughtful", "weekly-goal", "welcome", "workout-complete", "workout-start"];
 const APP_FILES = [
   "./",
   "./index.html",
-  "./style.css?v=4.1",
-  "./script.js?v=4.1",
+  "./style.css?v=4.2",
+  "./script.js?v=4.2",
   ...["vadim", "dasha"].flatMap((person) => CHARACTER_SCENES.map((scene) => `./images/frames/${person}/${person}-${scene}.png`)),
   "./manifest.webmanifest",
   "./icons/apple-touch-icon.png",

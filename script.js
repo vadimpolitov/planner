@@ -376,6 +376,7 @@ function normalizeCurrentSession(draft, plans) {
       return {
         optionIndex: Math.max(0, Math.min((exercise.options || [exercise.name]).length - 1, Number(entry.optionIndex) || 0)),
         completed: Boolean(entry.completed),
+        autoCompleted: Boolean(entry.autoCompleted),
         rir: ["0", "1", "2", "3", "4+"].includes(String(entry.rir)) ? String(entry.rir) : "",
         sets: Array.from({ length: setCount }, (_, setIndex) => ({
           weight: String(sets[setIndex]?.weight ?? ""),
@@ -1151,10 +1152,37 @@ function progressionHint(exercise, name) {
   return "В прошлый раз верхняя граница выполнена во всех подходах. Учитывай технику и запас повторов перед изменением веса.";
 }
 
+function exerciseSetsComplete(entry) {
+  return Boolean(entry?.sets?.length) && entry.sets.every((set) => {
+    const weight = String(set.weight ?? "").trim();
+    const reps = String(set.reps ?? "").trim();
+    return weight !== "" && reps !== ""
+      && Number.isFinite(Number(weight)) && Number(weight) >= 0
+      && Number.isInteger(Number(reps)) && Number(reps) > 0 && Number(reps) <= 100;
+  });
+}
+
+function syncAutoCompletion(entry) {
+  if (exerciseSetsComplete(entry)) {
+    const changed = !entry.completed || !entry.autoCompleted;
+    entry.completed = true;
+    entry.autoCompleted = true;
+    return changed;
+  }
+  if (entry.autoCompleted) {
+    entry.completed = false;
+    entry.autoCompleted = false;
+    return true;
+  }
+  return false;
+}
 function renderSession() {
   const draft = data.currentSession;
   if (!draft) return showView("overview");
   const plan = draft.planSnapshot || workoutPlans[draft.workout];
+  let completionChanged = false;
+  draft.entries.forEach((entry) => { completionChanged = syncAutoCompletion(entry) || completionChanged; });
+  if (completionChanged) saveData();
   document.querySelector("#session-date").textContent = formatDate(draft.date, { day: "numeric", month: "long", year: "numeric" });
   document.querySelector("#session-content").innerHTML = `<div class="session-heading"><div><p class="eyebrow">СИЛОВАЯ · ${draft.workout}</p><h1 id="session-title">${escapeHtml(plan.name)}</h1><p>${escapeHtml(plan.subtitle)}</p></div><span class="workout-badge large">${draft.workout}</span></div><details class="warmup-card"><summary>Разминка</summary><p>5–7 минут лёгкого кардио и 2–4 разминочных подхода первого упражнения.</p></details><div class="session-tools"><span>5 сигналов и гонг${window.RitmTimer ? "" : " · фоновый звук зависит от браузера"}.</span><div class="rest-timer-controls"><label class="visually-hidden" for="timer-preset">Длительность отдыха</label><select id="timer-preset"><optgroup label="Изоляция · 60–90 секунд"><option value="60">1:00</option><option value="75">1:15</option><option value="90">1:30</option></optgroup><optgroup label="Базовые · 2–3 минуты"><option value="120">2:00</option><option value="150" selected>2:30</option><option value="180">3:00</option></optgroup></select><button type="button" class="timer-button" id="timer-button"><span id="timer-label">Запустить отдых</span></button></div><div class="timer-display" id="timer-display" hidden><div class="timer-display-header"><span id="timer-status" aria-live="polite">Отдых</span><strong id="timer-time" aria-live="off">00:00</strong></div><div class="timer-track" aria-hidden="true"><span id="timer-progress"></span></div></div></div><div class="session-exercises">${plan.exercises.map((exercise, index) => renderExercise(exercise, index, draft.entries[index])).join("")}</div><section class="effort-card"><label for="effort-input"><strong>Общая тяжесть тренировки</strong><span>Оцени от 1 до 10</span></label><div class="effort-control"><input id="effort-input" type="range" min="1" max="10" value="${escapeHtml(draft.effort || 6)}" aria-describedby="effort-value" /><strong id="effort-value">${draft.effort ? `${escapeHtml(draft.effort)}/10` : "Не оценено"}</strong></div></section><section class="discomfort-card"><label>Был дискомфорт? <select id="discomfort-status"><option value="" ${!draft.discomfortStatus ? "selected" : ""}>Не указано</option><option value="no" ${draft.discomfortStatus === "no" ? "selected" : ""}>Нет</option><option value="yes" ${draft.discomfortStatus === "yes" ? "selected" : ""}>Да</option></select></label><label id="discomfort-label" ${draft.discomfortStatus === "yes" ? "" : "hidden"}>Опишите дискомфорт<textarea id="discomfort-note" rows="3" maxlength="500">${escapeHtml(draft.discomfortNote || "")}</textarea></label></section><div class="finish-row"><p>Тренировка сохраняется автоматически на этом устройстве.</p><div class="finish-actions"><button class="danger-text-button cancel-workout-button" id="cancel-workout" type="button">Отменить тренировку</button><button class="primary-button finish-button" id="finish-workout" type="button">Завершить тренировку <span>✓</span></button></div></div>`;
   bindSessionEvents();
@@ -1342,8 +1370,14 @@ function bindSessionEvents() {
       set.weightBasis = input.value.trim() ? "total" : "";
       if (!input.hasAttribute("data-pair-weight")) set.pairWeights = null;
     }
+    const entry = data.currentSession.entries[exerciseIndex];
+    syncAutoCompletion(entry);
     saveData();
     const card = input.closest(".exercise-card");
+    const doneButton = card.querySelector("[data-toggle-exercise]");
+    card.classList.toggle("exercise-completed", entry.completed);
+    doneButton.setAttribute("aria-pressed", String(entry.completed));
+    doneButton.textContent = entry.completed ? "✓ Выполнено" : "Отметить";
     const setRows = [...card.querySelectorAll(".set-row")];
     const firstOpenSet = setRows.findIndex((row) => !row.querySelector('[data-set-field="reps"]').value.trim());
     let loggedSets = 0;
@@ -1365,7 +1399,6 @@ function bindSessionEvents() {
     bar.firstElementChild.style.width = `${totalSets ? Math.round((loggedSets / totalSets) * 100) : 0}%`;
     const plan = data.currentSession.planSnapshot || workoutPlans[data.currentSession.workout];
     const exercise = plan.exercises[exerciseIndex];
-    const entry = data.currentSession.entries[exerciseIndex];
     const name = (exercise.options || [exercise.name])[entry.optionIndex] || exercise.name;
     const delta = compareExerciseSets(entry, lastExerciseEntry(name));
     const comparison = card.querySelector(".exercise-comparison");
@@ -1396,7 +1429,13 @@ function bindSessionEvents() {
   document.querySelectorAll("[data-toggle-exercise]").forEach((button) => button.addEventListener("click", () => {
     const index = Number(button.dataset.toggleExercise);
     const entry = data.currentSession.entries[index];
-    entry.completed = !entry.completed;
+    if (exerciseSetsComplete(entry)) {
+      entry.completed = true;
+      entry.autoCompleted = true;
+    } else {
+      entry.completed = !entry.completed;
+      entry.autoCompleted = false;
+    }
     const card = button.closest(".exercise-card");
     card.classList.toggle("exercise-completed", entry.completed);
     button.setAttribute("aria-pressed", String(entry.completed));
