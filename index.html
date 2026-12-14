@@ -10,7 +10,7 @@
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <title>Ритм — планировщик тренировок</title>
     <script>try { document.documentElement.dataset.theme = localStorage.getItem("ritm-theme") === "dark" ? "dark" : "light"; } catch { document.documentElement.dataset.theme = "light"; }</script>
-    <link rel="stylesheet" href="style.css?v=4.2" />
+    <link rel="stylesheet" href="style.css?v=4.7" />
   </head>
   <body>
     <div class="app-shell">
@@ -41,12 +41,12 @@
         </header>
 
         <section class="view active" id="view-overview" aria-labelledby="page-title">
-          <div class="page-heading">
+          <div class="page-heading character-heading">
             <div><p class="eyebrow">ТВОЙ РИТМ</p><h1 id="page-title">Планируй. Тренируйся. Расти.</h1><p class="subheading">Стабильность важнее идеальной недели. Отмечай, что получилось.</p></div>
             <div id="overview-character" class="character-slot"></div>
           </div>
-          <div class="week-strip" id="week-strip" aria-label="Дни этой недели"></div>
           <section class="panel workout-panel" id="workout-panel"></section>
+          <div class="week-strip" id="week-strip" aria-label="Дни этой недели"></div>
           <section class="panel program-progress" id="program-progress" aria-label="Прогресс программы"></section>
           <section class="panel rhythm-panel" id="rhythm-progress" aria-label="Прогресс за неделю"></section>
           <details class="overview-extra"><summary>Достижения</summary><section class="panel achievements-panel" id="achievements" aria-label="Достижения"></section></details>
@@ -54,32 +54,51 @@
         </section>
 
         <section class="view" id="view-plan" aria-labelledby="plan-title">
-          <div class="page-heading"><div><p class="eyebrow">6 НЕДЕЛЬ · 3 СИЛОВЫЕ В НЕДЕЛЮ</p><h1 id="plan-title">План тренировок</h1><p class="subheading">В течение 6 недель чередуй 3 тренировки: неделя 1 — А–Б–А, неделя 2 — Б–А–Б. Между тренировками оставляй 1–2 дня отдыха.</p></div></div>
+          <div class="page-heading"><div><p class="eyebrow">6 НЕДЕЛЬ · 3 СИЛОВЫЕ В НЕДЕЛЮ</p><h1 id="plan-title">План тренировок</h1><p class="subheading">В течение 6 недель чередуй 3 тренировки: неделя 1 — А–Б–А, неделя 2 — Б–А–Б. Между тренировками оставляй 1–2 дня отдыха.</p></div><button class="secondary-button" id="open-catalog" type="button">Справочник упражнений</button></div>
           <div class="plan-notice"><span>✳</span><p><strong>Перед каждой силовой:</strong> 5–7 минут лёгкого кардио и 2–4 разминочных подхода первого упражнения. Разминка не входит в рабочие подходы.</p></div>
           <div class="plan-cards" id="plan-cards"></div>
           <div class="plan-footer" id="plan-guidance"></div>
           <p class="plan-disclaimer">Подсказки отражают заданный план и не заменяют оценку техники, самочувствия и рекомендаций специалиста.</p>
         </section>
 
+        <section class="view" id="view-catalog" aria-labelledby="catalog-title">
+          <button class="back-button" id="catalog-back" type="button">← К плану тренировок</button>
+          <div class="page-heading"><div><h1 id="catalog-title" tabindex="-1">Справочник упражнений</h1><p class="subheading">Техника, мышцы и варианты замены.</p></div></div>
+          <section class="panel catalog-controls" aria-label="Поиск и фильтры">
+            <label class="catalog-search">Поиск упражнения<input type="search" id="catalog-query" placeholder="Например, тяга или гантели" autocomplete="off" /></label>
+            <details class="catalog-filters">
+              <summary>Фильтры <span id="catalog-filter-count" hidden></span></summary>
+              <p class="catalog-hint">Внутри группы достаточно одного совпадения. Разные группы фильтров применяются вместе.</p>
+              <div id="catalog-filter-fields"></div>
+              <button class="secondary-button" type="button" id="catalog-reset">Сбросить фильтры</button>
+            </details>
+          </section>
+          <p id="catalog-count" class="catalog-count" role="status" aria-live="polite"></p>
+          <div id="catalog-grid" class="catalog-grid"></div>
+        </section>
+
         <section class="view" id="view-calendar" aria-labelledby="calendar-title">
-          <div class="page-heading"><div><p class="eyebrow">ТВОЙ РИТМ · 6 НЕДЕЛЬ</p><h1 id="calendar-title">Календарь тренировок</h1><p class="subheading">Запланируй А или Б на удобный день. Переноси занятия, если расписание изменится.</p></div><button class="primary-button calendar-add" id="add-schedule" type="button">＋ Запланировать тренировку</button></div>
+          <div class="page-heading"><div><p class="eyebrow">ТВОЙ РИТМ · 6 НЕДЕЛЬ</p><h1 id="calendar-title">Календарь тренировок</h1><p class="subheading">Запланируй одно занятие или распредели программу по дням недели.</p></div><div class="calendar-actions"><button class="primary-button calendar-add" id="generate-schedule" type="button">Запланировать программу</button><button class="secondary-button" id="add-schedule" type="button">Добавить занятие</button></div></div>
+          <div id="schedule-overdue" class="panel schedule-overdue" hidden></div>
           <div class="calendar-layout">
             <section class="panel calendar-panel">
               <div class="calendar-month-bar"><button class="calendar-arrow" id="calendar-prev" type="button" aria-label="Предыдущий месяц">‹</button><h2 id="calendar-month"></h2><button class="calendar-arrow" id="calendar-next" type="button" aria-label="Следующий месяц">›</button><button class="calendar-today" id="calendar-today" type="button">Сегодня</button></div>
               <div class="calendar-weekdays"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
               <div class="calendar-grid" id="calendar-grid"></div>
-              <div class="calendar-legend"><span><i class="legend-a"></i> Тренировка А</span><span><i class="legend-b"></i> Тренировка Б</span><span><i class="legend-done">✓</i> Тренировка выполнена</span></div>
+              <button class="secondary-button calendar-month-toggle" id="calendar-month-toggle" type="button" aria-controls="calendar-grid" aria-expanded="false">Показать весь месяц</button>
+              <div class="calendar-legend"><span><i class="legend-a" aria-hidden="true">А</i> Тренировка А</span><span><i class="legend-b" aria-hidden="true">Б</i> Тренировка Б</span><span><i class="legend-done" aria-hidden="true">✓</i> Выполнена</span><span><i class="partial-dot" aria-hidden="true">◐</i> Частично</span></div>
             </section>
             <section class="panel selected-day-panel" id="selected-day-panel"></section>
           </div>
         </section>
 
         <section class="view" id="view-body" aria-labelledby="body-title">
-          <div class="page-heading"><div><p class="eyebrow">ТРЕНДЫ БЕЗ ШУМА</p><h1 id="body-title">Вес и параметры тела</h1><p class="subheading">Записывай утренний вес и талию. Смотри на тенденцию за недели, а не на отдельные колебания.</p></div><div id="body-character" class="character-slot"></div></div>
+          <div class="page-heading character-heading"><div><p class="eyebrow">ТРЕНДЫ БЕЗ ШУМА</p><h1 id="body-title">Вес и параметры тела</h1><p class="subheading">Записывай утренний вес и талию. Смотри на тенденцию за недели, а не на отдельные колебания.</p></div><div id="body-character" class="character-slot"></div></div>
           <div class="body-stats" id="body-stats"></div>
           <div class="body-grid">
             <section class="panel body-entry-panel">
               <div class="panel-heading"><div><h2 id="body-form-title">Запись за сегодня</h2></div></div>
+              <p class="panel-description body-first-entry" id="body-empty" hidden>После первого замера здесь появится график.</p>
               <p class="panel-description">Вес — утром после туалета, до еды. Талию измеряй расслабленно на уровне пупка.</p>
               <form id="body-form" class="daily-form body-form">
                 <label>Дата измерения<input name="date" type="date" required /></label>
@@ -98,7 +117,6 @@
               <div id="waist-trend" class="chart-summary" aria-live="polite"></div>
               <div id="waist-chart" class="weight-chart"></div>
             </section>
-            <section class="panel body-empty" id="body-empty" hidden><h2>Пока нет измерений</h2><p>Добавь первый замер веса или талии, чтобы увидеть динамику.</p></section>
           </div>
           <section class="panel measurement-history" id="measurement-history">
             <div class="panel-heading"><div><p class="eyebrow">ИСТОРИЯ ЗАМЕРОВ</p><h2>Записи измерений</h2><p class="panel-description">Исправь запись или удали её, если замер внесён ошибочно.</p></div></div>
@@ -114,6 +132,10 @@
 
         <section class="view" id="view-session" aria-labelledby="session-title">
           <div class="session-top"><button class="back-button" id="back-overview" type="button">← <span>Назад к обзору</span></button><span class="session-date" id="session-date"></span></div>
+          <div id="session-save-error" class="session-save-error" hidden>
+            <p role="status">Изменения пока не сохранены.</p>
+            <button type="button" class="secondary-button" id="retry-session-save">Повторить сохранение</button>
+          </div>
           <div id="session-content"></div>
         </section>
         <footer class="app-footer"><span>ритм<span class="brand-dot">.</span></span><span>Данные хранятся на этом устройстве</span><div class="backup-actions"><button type="button" id="export-button">Скачать резервную копию</button><button type="button" id="import-button">Восстановить из копии</button><input id="backup-import-input" type="file" accept=".json,application/json" hidden /></div><span id="import-status" class="import-status" role="status" aria-live="polite"></span><p id="ios-install-help" class="ios-install-help" hidden>На iPhone: в Safari нажми «Поделиться» → «На экран Домой».</p></footer>
@@ -148,6 +170,44 @@
         </form>
       </section>
     </div>
+    <div class="dialog-backdrop" id="schedule-program-dialog" hidden>
+      <section class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="schedule-program-title">
+        <button class="dialog-close" type="button" aria-label="Закрыть" data-close-dialog="schedule-program-dialog">×</button>
+        <h2 id="schedule-program-title">Расписание программы</h2>
+        <form class="dialog-form" id="schedule-program-form">
+          <label>Дата начала<input type="date" name="start" required /></label>
+          <fieldset class="catalog-fieldset">
+            <legend>Дни тренировок</legend>
+            <div class="catalog-options" id="schedule-weekdays"></div>
+          </fieldset>
+          <p class="catalog-hint" id="schedule-program-zone"></p>
+          <p class="dialog-error" role="alert" hidden></p>
+          <div class="schedule-preview" id="program-schedule-preview" hidden></div>
+          <div class="dialog-actions">
+            <button type="button" class="secondary-button" data-close-dialog="schedule-program-dialog">Отмена</button>
+            <button type="submit" class="primary-button" data-schedule-review>Показать даты</button>
+            <button type="button" class="primary-button" data-schedule-apply hidden>Сохранить расписание</button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <div class="dialog-backdrop" id="schedule-move-dialog" hidden>
+      <section class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="schedule-move-title">
+        <button class="dialog-close" type="button" aria-label="Закрыть" data-close-dialog="schedule-move-dialog">×</button>
+        <h2 id="schedule-move-title">Перенести тренировку</h2>
+        <form class="dialog-form" id="schedule-move-form">
+          <label>Новая дата<input type="date" name="date" required /></label>
+          <button type="button" class="secondary-button" id="schedule-find-slot">Найти ближайший день</button>
+          <p class="dialog-error" role="alert" hidden></p>
+          <div class="schedule-preview" id="schedule-move-preview" hidden></div>
+          <div class="dialog-actions">
+            <button type="button" class="secondary-button" data-close-dialog="schedule-move-dialog">Отмена</button>
+            <button type="submit" class="primary-button" data-schedule-review>Показать изменения</button>
+            <button type="button" class="primary-button" data-schedule-apply hidden>Подтвердить перенос</button>
+          </div>
+        </form>
+      </section>
+    </div>
     <div class="dialog-backdrop" id="plan-editor-dialog" hidden>
       <section class="app-dialog plan-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="plan-editor-title">
         <button class="dialog-close" type="button" data-close-dialog="plan-editor-dialog" aria-label="Закрыть">×</button>
@@ -179,7 +239,27 @@
     <div class="dialog-backdrop" id="exercise-dialog" hidden>
       <section class="app-dialog exercise-dialog" role="dialog" aria-modal="true" aria-labelledby="exercise-dialog-title">
         <button class="dialog-close" type="button" data-close-dialog="exercise-dialog" aria-label="Закрыть">×</button>
-        <p class="eyebrow">СПРАВКА ОБ УПРАЖНЕНИИ</p><h2 id="exercise-dialog-title"></h2><p id="exercise-dialog-summary" class="dialog-description"></p>
+        <p class="eyebrow">СПРАВКА ОБ УПРАЖНЕНИИ</p><h2 id="exercise-dialog-title" tabindex="-1"></h2><p id="exercise-dialog-summary" class="dialog-description"></p>
+        <dl id="exercise-reference-meta" class="exercise-reference-meta" hidden></dl>
+        <div class="technique-block"><h3>Выполнение по шагам</h3><ol id="exercise-steps"></ol></div>
+        <div class="technique-block" id="exercise-mistakes" hidden><h3>Частые ошибки</h3><ul></ul></div>
+        <section class="exercise-cue-block"><h3>Важные ориентиры</h3><p id="exercise-cue" class="exercise-cue"></p></section>
+        <section id="exercise-illustration" class="exercise-reference-section" hidden>
+          <h3>Наглядная схема</h3>
+          <button id="exercise-illustration-load" class="secondary-button" type="button">Показать схему</button>
+          <p id="exercise-illustration-status" class="catalog-hint" role="status"></p>
+          <div id="exercise-illustration-frame"></div>
+        </section>
+        <section id="exercise-alternatives" class="exercise-reference-section" aria-labelledby="exercise-alternatives-title" hidden>
+          <h3 id="exercise-alternatives-title">Подобрать аналог</h3>
+          <p class="catalog-hint">Можно указать весь доступный инвентарь. Если ничего не выбрано, показаны варианты с любым инвентарём.</p>
+          <details class="catalog-filters">
+            <summary>Доступный инвентарь</summary>
+            <div id="exercise-alternative-equipment"></div>
+          </details>
+          <div id="exercise-alternative-list"></div>
+        </section>
+        <button id="exercise-alternative-back" class="back-button" type="button" hidden>← К предыдущему упражнению</button>
         <section id="exercise-musclewiki-card" class="exercise-musclewiki-card" aria-label="Материалы MuscleWiki" hidden>
           <span class="exercise-musclewiki-mark" aria-hidden="true">MW</span>
           <div class="exercise-musclewiki-copy">
@@ -189,7 +269,6 @@
             <a id="exercise-musclewiki-link" class="exercise-musclewiki-link" href="https://musclewiki.com/exercises" target="_blank" rel="noopener noreferrer">Открыть MuscleWiki ↗</a>
           </div>
         </section>
-        <div class="technique-block"><h3>Выполнение по шагам</h3><ol id="exercise-steps"></ol></div><section class="exercise-cue-block"><h3>Важные ориентиры</h3><p id="exercise-cue" class="exercise-cue"></p></section>
       </section>
     </div>
     <div class="dialog-backdrop" id="pair-weight-dialog" hidden>
@@ -197,7 +276,7 @@
         <button class="dialog-close" type="button" data-close-dialog="pair-weight-dialog" aria-label="Закрыть">×</button>
         <h2 id="pair-weight-title">Вес двух гантелей</h2>
         <p class="dialog-description" id="pair-weight-description">Укажи суммарный вес обеих гантелей.</p>
-        <form id="pair-weight-form" class="dialog-form"><label>Суммарный вес, кг<input name="total" type="number" min="0" step="any" inputmode="decimal" required /></label><div class="dialog-actions"><button class="secondary-button" type="button" data-close-dialog="pair-weight-dialog">Отмена</button><button class="primary-button" type="submit">Сохранить вес</button></div></form>
+        <form id="pair-weight-form" class="dialog-form"><label>Суммарный вес, кг<input name="total" type="number" min="0" step="any" inputmode="decimal" /></label><div id="pair-weight-recent" class="pair-weight-recent" hidden><span>Недавний суммарный вес</span><div id="pair-weight-choices"></div></div><div class="dialog-actions"><button class="secondary-button" type="button" data-close-dialog="pair-weight-dialog">Отмена</button><button class="primary-button" type="submit">Сохранить вес</button></div></form>
       </section>
     </div>
     <div class="dialog-backdrop" id="value-picker-dialog" hidden>
@@ -217,6 +296,12 @@
       </section>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="script.js?v=4.2"></script>
+    <script src="data/catalog.js?v=1"></script>
+    <script src="data/storage.js?v=2"></script>
+    <script src="data/schedule.js?v=1"></script>
+    <script src="data/exercise-reference.js?v=1"></script>
+    <script src="exercise-library.js?v=1"></script>
+    <script src="schedule-calendar.js?v=1"></script>
+    <script src="script.js?v=4.7"></script>
   </body>
 </html>
