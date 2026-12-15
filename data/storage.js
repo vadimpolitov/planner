@@ -190,9 +190,32 @@ const RitmData = (() => {
     }
   }
 
-  async function initialize(profiles, defaults, validate) {
+  async function createProfile(profile, snapshot) {
+    const token = "initial:" + profile.id;
+    const rows = partition(profile.id, snapshot);
+    await transaction("readwrite", (tx) => {
+      tx.objectStore("profiles").add({ id: profile.id, name: profile.name, presetId: profile.presetId, avatar: profile.avatar });
+      writeRows(tx, profile.id, rows, {});
+      tx.objectStore("metadata").add({ profileId: profile.id, token, extras: rows.extras,
+        warning: false, schemaVersion: version, legacyImported: false });
+    });
+    work.set(profile.id, { snapshot: structuredClone(snapshot), token, head: token,
+      pending: null, flushing: false, warning: false, profile });
+  }
+
+  async function initialize(profiles, defaults, validate, restoreProfile) {
     db = await open(indexedDB);
     db.onversionchange = () => db.close();
+    const savedProfiles = await transaction("readonly", (tx, done) => {
+      const request = tx.objectStore("profiles").getAll();
+      request.onsuccess = () => done(request.result);
+    });
+    for (const row of savedProfiles) {
+      if (!profiles.some((profile) => profile.id === row.id)) {
+        const restored = restoreProfile?.(row);
+        if (restored) profiles.push(restored);
+      }
+    }
     const records = await transaction("readwrite", (tx, done, abort) => {
       const records = new Map();
       tx.objectStore("programs").put({ id: "classic-ab", revision: 1,
@@ -202,7 +225,7 @@ const RitmData = (() => {
         const request = metadata.get(profile.id);
         request.onsuccess = () => {
           try {
-            tx.objectStore("profiles").put({ id: profile.id, name: profile.name, presetId: profile.presetId });
+            tx.objectStore("profiles").put({ id: profile.id, name: profile.name, presetId: profile.presetId, avatar: profile.avatar });
             if (request.result) {
               readRows(tx, profile.id, (rows) => {
                 const state = request.result;
@@ -316,5 +339,5 @@ const RitmData = (() => {
     flush(state);
   }
 
-  return { initialize, load, save, backupVersion, validWorkoutWeight, quarterKg };
+  return { initialize, createProfile, load, save, backupVersion, validWorkoutWeight, quarterKg };
 })();

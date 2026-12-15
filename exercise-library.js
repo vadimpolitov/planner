@@ -198,7 +198,13 @@ const RitmExerciseLibrary = (() => {
 
   function bind(options) {
     settings = options;
-    get("catalog-query").addEventListener("input", renderCatalog);
+    const query = get("catalog-query");
+    query.addEventListener("input", renderCatalog);
+    if (window.RitmKeyboard) {
+      query.addEventListener("click", (event) => {
+        if (event.isTrusted && document.activeElement === query) window.RitmKeyboard.show();
+      });
+    }
     get("catalog-filter-fields").addEventListener("change", renderCatalog);
     get("catalog-reset").addEventListener("click", clearFilters);
     get("exercise-illustration-load").addEventListener("click", loadIllustration);

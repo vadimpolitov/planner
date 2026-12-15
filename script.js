@@ -69,40 +69,68 @@ const wifeWorkoutPlans = {
   },
 };
 
-const workoutPlanPresets = { vadim: defaultWorkoutPlans, wife: wifeWorkoutPlans };
+const starterWorkoutPlans = {
+  A: { name: "Тренировка А", subtitle: "Ноги, жим, тяга и корпус", exercises: [
+    { name: "Присед с гантелью у груди", helpId: "goblet-squat", sets: 2, min: 8, max: 12, rest: "long" },
+    { name: "Жим гантелей лёжа", helpId: "dumbbell-bench", sets: 2, min: 8, max: 12, rest: "long" },
+    { name: "Тяга гантели одной рукой с опорой", helpId: "one-arm-row", sets: 2, min: 8, max: 12, rest: "long", sideNote: "на сторону" },
+    { name: "Мёртвый жук (dead bug)", helpId: "dead-bug", sets: 2, min: 8, max: 10, rest: "short", sideNote: "на сторону" },
+  ] },
+  B: { name: "Тренировка Б", subtitle: "Задняя поверхность бедра, плечи, спина и корпус", exercises: [
+    { name: "Румынская тяга с гантелями", helpId: "dumbbell-romanian-deadlift", sets: 2, min: 8, max: 12, rest: "long" },
+    { name: "Жим гантелей сидя", helpId: "overhead-press", sets: 2, min: 8, max: 12, rest: "long" },
+    { name: "Тяга с опорой грудью", helpId: "supported-row", sets: 2, min: 8, max: 12, rest: "long" },
+    { name: "Мёртвый жук (dead bug)", helpId: "dead-bug", sets: 2, min: 8, max: 10, rest: "short", sideNote: "на сторону" },
+  ] },
+};
+const workoutPlanPresets = {
+  starter: starterWorkoutPlans, vadim: defaultWorkoutPlans, wife: wifeWorkoutPlans,
+  free: { A: { name: "Своя тренировка", subtitle: "", exercises: [] }, B: { name: "Тренировка Б", subtitle: "", exercises: [] } },
+};
+const legacyProfiles = [
+  { id: "vadim", name: "План Вадима", presetId: "vadim", dataKey: storageKeyBase, avatar: "vadim" },
+  { id: "wife", name: "План Даши", presetId: "wife", dataKey: `${storageKeyBase}::wife`, avatar: "dasha" },
+];
+const localProfileId = /^local-[a-f0-9-]{36}$/;
 
-function getDefaultProfiles() {
-  return [
-    { id: "vadim", name: "План Вадима", presetId: "vadim", dataKey: storageKeyBase },
-    { id: "wife", name: "План Даши", presetId: "wife", dataKey: `${storageKeyBase}::wife` },
-  ];
+function normalizedLocalProfile(profile) {
+  if (!profile || !localProfileId.test(profile.id) || typeof profile.name !== "string" || !profile.name.trim()) return null;
+  return { id: profile.id, name: profile.name.trim().slice(0, 60),
+    presetId: Object.hasOwn(workoutPlanPresets, profile.presetId) ? profile.presetId : "starter",
+    dataKey: `${storageKeyBase}::${profile.id}`,
+    avatar: ["vadim", "dasha"].includes(profile.avatar) ? profile.avatar : "" };
 }
 
 function loadProfileRegistry() {
-  const defaults = getDefaultProfiles();
+  let saved = null;
+  let storedKeys = [];
   try {
-    const saved = JSON.parse(localStorage.getItem(profileRegistryKey) || "null");
-    if (saved && Array.isArray(saved.profiles)) {
-      let renamed = false;
-      const profiles = defaults.map((profile) => {
-        const stored = saved.profiles.find((item) => item?.id === profile.id);
-        const savedName = typeof stored?.name === "string" ? stored.name.trim() : "";
-        const wasRenamed = profile.id === "wife" && savedName === "План жены";
-        if (wasRenamed) renamed = true;
-        return { ...profile, name: wasRenamed ? profile.name : (savedName || profile.name) };
-      });
-      const registry = { profiles, activeProfileId: profiles.some((profile) => profile.id === saved.activeProfileId) ? saved.activeProfileId : "vadim" };
-      if (renamed) { try { localStorage.setItem(profileRegistryKey, JSON.stringify(registry)); } catch {} }
-      return registry;
-    }
+    storedKeys = Object.keys(localStorage);
+    saved = JSON.parse(localStorage.getItem(profileRegistryKey));
   } catch {}
-  const registry = { profiles: defaults, activeProfileId: "vadim" };
-  try { localStorage.setItem(profileRegistryKey, JSON.stringify(registry)); } catch {}
-  return registry;
+  const entries = Array.isArray(saved?.profiles) ? saved.profiles : [];
+  const original = legacyProfiles.filter((profile) => entries.some((item) => item?.id === profile.id)
+    || [profile.dataKey, `${profile.dataKey}::ritm-commit`].some((key) => storedKeys.includes(key)));
+  const profiles = original.map((profile) => {
+    const name = entries.find((item) => item?.id === profile.id)?.name;
+    return { ...profile, name: typeof name === "string" && name.trim() && name !== "План жены" ? name : profile.name };
+  });
+  const ids = new Set(profiles.map((profile) => profile.id));
+  for (const item of entries) {
+    const profile = normalizedLocalProfile(item);
+    if (!profile || ids.has(profile.id)) continue;
+    ids.add(profile.id);
+    profiles.push(profile);
+  }
+  return { profiles, activeProfileId: ids.has(saved?.activeProfileId) ? saved.activeProfileId : profiles[0]?.id || "" };
 }
 
 function saveProfileRegistry() {
-  try { localStorage.setItem(profileRegistryKey, JSON.stringify(profileRegistry)); } catch { showToast("Не удалось сохранить выбор профиля на этом устройстве."); }
+  try {
+    localStorage.setItem(profileRegistryKey, JSON.stringify(profileRegistry));
+  } catch {
+    showToast("Не удалось сохранить выбор профиля на этом устройстве.");
+  }
 }
 
 function exerciseNameKey(name) {
@@ -187,9 +215,8 @@ function mergeExerciseLibrary(savedLibrary = [], plans = defaultWorkoutPlans) {
 }
 
 profileRegistry = loadProfileRegistry();
-activeProfile = profileRegistry.profiles.find((profile) => profile.id === profileRegistry.activeProfileId) || getDefaultProfiles()[0];
-storageKey = activeProfile.dataKey;
-let activePlanDefaults = workoutPlanPresets[activeProfile.presetId] || defaultWorkoutPlans;
+activeProfile = profileRegistry.profiles.find((profile) => profile.id === profileRegistry.activeProfileId) || null;
+let activePlanDefaults = workoutPlanPresets.starter;
 let workoutPlans = structuredClone(activePlanDefaults);
 const defaultData = { sessions: [], daily: {}, currentSession: null, scheduled: [], plans: null, exerciseLibrary: [], programCycle: null };
 let dataLoadWarning = false;
@@ -198,7 +225,7 @@ let data = structuredClone(defaultData);
 
 function initializeActiveProfileData() {
   dataLoadWarning = false;
-  activePlanDefaults = workoutPlanPresets[activeProfile.presetId] || defaultWorkoutPlans;
+  activePlanDefaults = workoutPlanPresets[activeProfile.presetId] || starterWorkoutPlans;
   data = loadData();
   workoutPlans = data.planVersion === 2 && data.plans ? data.plans : structuredClone(activePlanDefaults);
   // Update only the original untouched exercises; preserve personalised plans and active sessions.
@@ -218,6 +245,7 @@ function initializeActiveProfileData() {
     savedPullupPlan.optionHelpIds = ["pullup", "lat-pulldown"];
   }
   data.plans = workoutPlans;
+  data.trainingMode = data.trainingMode === "free" || activeProfile.presetId === "free" ? "free" : "program";
   data.exerciseLibrary = mergeExerciseLibrary(data.exerciseLibrary, workoutPlans);
   data.planVersion = 2;
   data.currentSession = normalizeCurrentSession(data.currentSession, workoutPlans);
@@ -427,7 +455,7 @@ function validateImportedBackup(raw, defaultPlans = activePlanDefaults) {
   const plans = raw.plans ? structuredClone(raw.plans) : structuredClone(defaultPlans);
   for (const type of ["A", "B"]) {
     const plan = plans[type];
-    if (!plan || !Array.isArray(plan.exercises)) throw new Error(`В копии отсутствует план тренировки ${type}.`);
+    if (!plan || !Array.isArray(plan.exercises) || (raw.trainingMode !== "free" && !plan.exercises.length)) throw new Error(`В копии отсутствует план тренировки ${type}.`);
     for (const exercise of plan.exercises) {
       if (!exercise || typeof exercise !== "object" || Array.isArray(exercise)) throw new Error("В копии найдено некорректное упражнение.");
       const sets = Number(exercise.sets), min = Number(exercise.min), max = Number(exercise.max);
@@ -484,6 +512,7 @@ function validateImportedBackup(raw, defaultPlans = activePlanDefaults) {
     plans,
     exerciseLibrary: mergeExerciseLibrary(exerciseLibrary, plans),
     planVersion: 2,
+    trainingMode: raw.trainingMode === "free" ? "free" : "program",
     currentSession: raw.currentSession || null,
     programCycle: raw.programCycle || null,
     weeklyGoal: Number.isInteger(raw.weeklyGoal) && raw.weeklyGoal >= 1 && raw.weeklyGoal <= 7 ? raw.weeklyGoal : 3,
@@ -662,9 +691,19 @@ function renderWorkoutCard() {
   const upcomingSchedule = draft ? null : data.scheduled
     .filter(RitmCalendar.isUpcoming)
     .sort((first, second) => first.date.localeCompare(second.date))[0];
-  const cycleComplete = programCycleProgress() >= 18;
-  const type = draft?.workout || upcomingSchedule?.workout || getNextWorkout();
+  const free = data.trainingMode === "free";
+  const cycleComplete = !free && programCycleProgress() >= 18;
+  const type = draft?.workout || upcomingSchedule?.workout || (free ? "A" : getNextWorkout());
   const panel = document.querySelector("#workout-panel");
+  if (free && !draft && !workoutPlans.A.exercises.length) {
+    panel.innerHTML = '<h2>Собери свою тренировку</h2><p class="panel-description">Выбери упражнения из справочника и задай подходы.</p><button class="primary-button" id="build-first-workout" type="button">Добавить упражнения</button>';
+    panel.querySelector("#build-first-workout").addEventListener("click", () => {
+      showView("plan");
+      renderPlan();
+      openPlanEditor("A");
+    });
+    return;
+  }
   if (!draft && cycleComplete && !upcomingSchedule) {
     panel.innerHTML = `<div class="program-complete-card"><span class="workout-badge large">✓</span><div><p class="eyebrow">18 ТРЕНИРОВОК ВЫПОЛНЕНО</p><h2>Шестинедельный цикл завершён</h2><p>Все результаты остались в истории. Начни новый цикл, когда будешь готов.</p><button class="primary-button start-workout" id="restart-program" type="button">Начать новый цикл</button></div></div>`;
     document.querySelector("#restart-program").addEventListener("click", restartProgramCycle);
@@ -672,7 +711,7 @@ function renderWorkoutCard() {
   }
   const plan = draft?.planSnapshot || workoutPlans[type];
   const preview = plan.exercises.map((exercise) => `<li><span>${escapeHtml(exercise.name)}</span><b>${exercise.sets} × ${exercise.min}–${exercise.max}</b></li>`).join("");
-  const eyebrow = draft ? "ТРЕНИРОВКА В ПРОЦЕССЕ" : upcomingSchedule ? "БЛИЖАЙШАЯ ЗАПЛАНИРОВАННАЯ" : cycleComplete ? "ЗАПЛАНИРОВАННАЯ ТРЕНИРОВКА" : "СЛЕДУЮЩАЯ ПО ПЛАНУ";
+  const eyebrow = draft ? "ТРЕНИРОВКА В ПРОЦЕССЕ" : free ? "СВОЯ ТРЕНИРОВКА" : upcomingSchedule ? "БЛИЖАЙШАЯ ЗАПЛАНИРОВАННАЯ" : cycleComplete ? "ЗАПЛАНИРОВАННАЯ ТРЕНИРОВКА" : "СЛЕДУЮЩАЯ ПО ПЛАНУ";
   const scheduledDate = upcomingSchedule ? `<p class="scheduled-next-date">${formatDate(upcomingSchedule.date, { weekday: "long", day: "numeric", month: "long" })}</p>` : "";
   panel.innerHTML = `
     <div class="panel-heading">
@@ -775,7 +814,8 @@ function achievementList() {
 const characterScenes = { welcome: [0, 0, "welcome"], ready: [1, 0, "workout-start"], exercise: [2, 0, "exercise-complete"], rest: [3, 0, "rest"], restComplete: [2, 0, "rest-complete"], finished: [1, 1, "workout-complete"], progress: [2, 1, "personal-progress"], achievement: [3, 1, "achievement"], weekly: [0, 2, "weekly-goal"], measurement: [1, 2, "measurement"], thoughtful: [3, 2, "thoughtful"], disappointed: [0, 3, "disappointed"], support: [1, 3, "support"] };
 function characterMarkup(scene, size = "") {
   const [column, row, animation] = characterScenes[scene] || characterScenes.welcome;
-  const character = activeProfile.id === "wife" ? "dasha" : "vadim";
+  const character = activeProfile?.avatar;
+  if (!character) return "";
   return `<span class="character character-${character} ${size}" style="--character-image:url('images/frames/${character}/${character}-${animation}.png')" aria-hidden="true"></span>`;
 }
 
@@ -851,9 +891,13 @@ function showWorkoutResult(session) {
 
 function renderOverview() {
   renderHeader();
-  document.querySelector("#overview-character").innerHTML = characterMarkup("welcome", "character-hero");
+  const character = document.querySelector("#overview-character");
+  character.innerHTML = characterMarkup("welcome", "character-hero");
+  character.parentElement.classList.toggle("character-heading", Boolean(activeProfile.avatar));
+  character.hidden = !activeProfile.avatar;
   renderWeekStrip();
-  renderProgramProgress();
+  document.querySelector("#program-progress").hidden = data.trainingMode === "free";
+  if (data.trainingMode !== "free") renderProgramProgress();
   renderWorkoutCard();
   renderMotivation();
 }
@@ -987,16 +1031,26 @@ function renderBodyMetrics() {
 }
 
 function renderPlan() {
-  document.querySelector("#plan-cards").innerHTML = Object.entries(workoutPlans).map(([type, plan]) => `<article class="plan-card"><header class="plan-card-header"><span class="workout-badge">${type}</span><div><h2>${escapeHtml(plan.name)}</h2><p>${escapeHtml(plan.subtitle)}</p></div><button class="secondary-button" data-edit-plan="${type}" type="button">Изменить план</button><span class="exercise-total">${plan.exercises.length} УПРАЖНЕНИЙ</span></header><div class="plan-table"><div class="plan-table-head"><span>Упражнение</span><span>Рабочие подходы</span><span>Отдых</span></div>${plan.exercises.map((exercise) => `<div class="plan-row"><div><button class="exercise-help-link" type="button" data-help="${escapeHtml(exercise.helpId || "general")}">${escapeHtml(exercise.name)} ⓘ</button>${exercise.options ? `<span class="alternatives">или ${escapeHtml(exercise.options[1])}</span>` : ""}${exercise.sideNote ? `<span class="alternatives">${escapeHtml(exercise.sideNote)}</span>` : ""}</div><b>${exercise.sets} × ${exercise.min}–${exercise.max}</b><span class="rest-cell">${exercise.rest === "long" ? "2–3 мин" : "60–90 сек"}</span></div>`).join("")}</div></article>`).join("");
-  document.querySelector("#plan-guidance").innerHTML = activeProfile.id === "wife"
+  const free = data.trainingMode === "free";
+  document.querySelector("#plan-program-heading").hidden = free;
+  document.querySelector("#plan-program-description").hidden = free;
+  document.querySelector("#plan-guidance").hidden = free;
+  const templates = free ? [["A", workoutPlans.A]] : Object.entries(workoutPlans);
+  document.querySelector("#plan-cards").innerHTML = templates.map(([type, plan]) => `<article class="plan-card"><header class="plan-card-header"><span class="workout-badge">${type}</span><div><h2>${escapeHtml(plan.name)}</h2><p>${escapeHtml(plan.subtitle)}</p></div><button class="secondary-button" data-edit-plan="${type}" type="button">Изменить план</button><span class="exercise-total">${plan.exercises.length} УПРАЖНЕНИЙ</span></header><div class="plan-table"><div class="plan-table-head"><span>Упражнение</span><span>Рабочие подходы</span><span>Отдых</span></div>${plan.exercises.map((exercise) => `<div class="plan-row"><div><button class="exercise-help-link" type="button" data-help="${escapeHtml(exercise.helpId || "general")}">${escapeHtml(exercise.name)} ⓘ</button>${exercise.options ? `<span class="alternatives">или ${escapeHtml(exercise.options[1])}</span>` : ""}${exercise.sideNote ? `<span class="alternatives">${escapeHtml(exercise.sideNote)}</span>` : ""}</div><b>${exercise.sets} × ${exercise.min}–${exercise.max}</b><span class="rest-cell">${exercise.rest === "long" ? "2–3 мин" : "60–90 сек"}</span></div>`).join("")}</div></article>`).join("");
+  document.querySelector("#plan-guidance").innerHTML = activeProfile.presetId === "wife"
     ? `<div><span class="footer-icon">↗</span><div><strong>Прогрессируй постепенно</strong><p>Первые две недели оставляй 2–3 повтора в запасе, затем — 1–2. Когда все подходы достигли верхней границы с чистой техникой, добавь минимальный доступный вес.</p></div></div><div class="increase-chips"><span>Недели 1–2 <b>2–3 повтора в запасе</b></span><span>Далее <b>1–2 повтора в запасе</b></span><span>Рост нагрузки <b>минимальный шаг</b></span><span>Присед со штангой <b>после 3 × 12 с 16–20 кг</b></span><span>4-й день <b>лёгкое кардио / техника</b></span></div>`
-    : `<div><span class="footer-icon">↗</span><div><strong>Постепенно увеличивай нагрузку</strong><p>Когда все рабочие подходы достигли верхней границы повторений с чистой техникой, рассмотри увеличение веса.</p></div></div><div class="increase-chips"><span>Присед и тяга <b>+5 кг</b></span><span>Жимы и верх <b>+2–2,5 кг</b></span><span>Гантели и блоки <b>минимальный шаг</b></span></div>`;
+    : activeProfile.presetId === "vadim" ? `<div><span class="footer-icon">↗</span><div><strong>Постепенно увеличивай нагрузку</strong><p>Когда все рабочие подходы достигли верхней границы повторений с чистой техникой, рассмотри увеличение веса.</p></div></div><div class="increase-chips"><span>Присед и тяга <b>+5 кг</b></span><span>Жимы и верх <b>+2–2,5 кг</b></span><span>Гантели и блоки <b>минимальный шаг</b></span></div>`
+    : "<div><div><strong>Начни с комфортного веса</strong><p>Записывай подходы и повышай нагрузку постепенно, когда сохраняется техника.</p></div></div>";
   document.querySelectorAll("[data-edit-plan]").forEach((button) => button.addEventListener("click", () => openPlanEditor(button.dataset.editPlan)));
   bindHelpLinks();
 }
 
 function renderCalendar() {
   const context = scheduleContext();
+  const free = data.trainingMode === "free";
+  document.querySelector("#generate-schedule").hidden = free;
+  document.querySelector("#calendar-program-heading").hidden = free;
+  document.querySelector("#calendar-description").textContent = free ? "Выбирай дни для своей тренировки." : "Запланируй одно занятие или распредели программу по дням недели.";
   const year = calendarMonth.getFullYear(), month = calendarMonth.getMonth();
   document.querySelector("#calendar-month").textContent = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric" }).format(calendarMonth);
   const first = new Date(year, month, 1), offset = (first.getDay() + 6) % 7;
@@ -1080,7 +1134,8 @@ function openSchedule(date = selectedCalendarDate, id = "") {
   form.elements.id.value = saved?.id || "";
   form.elements.date.min = today;
   form.elements.date.value = saved?.date && saved.date >= today ? saved.date : date >= today ? date : today;
-  form.elements.workout.value = saved?.workout || getNextWorkout() || "A";
+  form.elements.workout.querySelector('[value="B"]').hidden = data.trainingMode === "free";
+  form.elements.workout.value = saved?.workout || (data.trainingMode === "free" ? "A" : getNextWorkout()) || "A";
   document.querySelector("#schedule-description").textContent = saved?.date < today
     ? "Эта дата уже прошла. Выбери новую дату, чтобы перенести тренировку."
     : "Выбери день и тип занятия. План всегда можно изменить.";
@@ -1092,7 +1147,7 @@ function openPlanEditor(type) {
   selectedEditorWorkout = type;
   const form = document.querySelector("#plan-editor-form");
   form.elements.workout.value = type;
-  document.querySelector("#plan-editor-title").textContent = `Изменить тренировку ${type === "B" ? "Б" : "А"}`;
+  document.querySelector("#plan-editor-title").textContent = data.trainingMode === "free" ? "Собрать тренировку" : `Изменить тренировку ${type === "B" ? "Б" : "А"}`;
   document.querySelector("#exercise-library-search").value = "";
   renderEditorRows(structuredClone(workoutPlans[type].exercises));
   document.querySelector("#plan-editor-error").hidden = true;
@@ -1214,11 +1269,19 @@ function startWorkout(scheduleId = "") {
       return;
     }
     const previousCycle = data.programCycle;
-    if (programCycleProgress() >= 18) {
+    if (data.trainingMode !== "free" && programCycleProgress() >= 18) {
       data.programCycle = { startDate: localDateKey(), completedAtStart: completedTrainingCount(), progressAdjustment: 0 };
     }
-    const workout = scheduled?.workout || getNextWorkout() || "A";
+    const workout = scheduled?.workout || (data.trainingMode === "free" ? "A" : getNextWorkout()) || "A";
     const plan = structuredClone(workoutPlans[workout]);
+    if (!plan.exercises.length) {
+      data.programCycle = previousCycle;
+      showToast("Сначала добавь упражнения в тренировку.");
+      showView("plan");
+      renderPlan();
+      openPlanEditor(workout);
+      return;
+    }
     data.currentSession = {
       id: `session-${Date.now()}`,
       workout,
@@ -2013,7 +2076,8 @@ function requestFinishWorkout() {
     return;
   }
   if (completed < total) {
-    document.querySelector("#finish-summary").textContent = `Отмечено ${completed} из ${total} упражнений. Сохранить занятие как неполное? Оно не войдёт в счётчик выполненных тренировок, а план А/Б не переключится.`;
+    const programNote = data.trainingMode === "free" ? "" : " План А/Б не переключится.";
+    document.querySelector("#finish-summary").textContent = `Отмечено ${completed} из ${total} упражнений. Сохранить занятие как неполное? Оно не войдёт в счётчик выполненных тренировок.${programNote}`;
     showDialog("finish-dialog");
     return;
   }
@@ -2308,37 +2372,20 @@ function showToast(message) {
 
 function renderProfileSelector() {
   const select = document.querySelector("#profile-switcher");
-  select.innerHTML = profileRegistry.profiles.map((profile) => `<option value="${escapeHtml(profile.id)}">${escapeHtml(profile.name)}</option>`).join("");
-  select.value = activeProfile.id;
-  document.querySelector("#profile-name").textContent = activeProfile.name;
-  document.querySelector("#profile-avatar").textContent = activeProfile.id === "wife" ? "Д" : "В";
+  select.replaceChildren(...profileRegistry.profiles.map((profile) => new Option(profile.name, profile.id)));
+  select.value = activeProfile?.id || "";
+  document.querySelector("#profile-name").textContent = activeProfile?.name || "Ритм";
+  document.querySelector("#profile-avatar").textContent = activeProfile?.name[0]?.toLocaleUpperCase("ru") || "Р";
+  document.body.classList.toggle("needs-profile", !activeProfile);
 }
 
-function switchProfile(profileId) {
-  const nextProfile = profileRegistry.profiles.find((profile) => profile.id === profileId);
-  if (!nextProfile || nextProfile.id === activeProfile.id) return;
-  const openDialogs = [...document.querySelectorAll(".dialog-backdrop:not([hidden])")];
-  const bodyForm = document.querySelector("#body-form");
-  const bodyDate = bodyForm?.elements.date.value || localDateKey();
-  const savedBody = data.daily[bodyDate] || {};
-  const bodyFormHasUnsavedValues = bodyForm && (
-    bodyForm.elements.weight.value !== String(savedBody.weight || "")
-    || bodyForm.elements.waist.value !== String(savedBody.waist || "")
-  );
-  if ((openDialogs.length || bodyFormHasUnsavedValues) && !window.confirm("Есть несохранённые изменения. Переключить профиль и отбросить их?")) {
-    document.querySelector("#profile-switcher").value = activeProfile.id;
-    return;
-  }
-  if (data.currentSession && sessionSaveFailed && !saveSessionDraft()) {
-    document.querySelector("#profile-switcher").value = activeProfile.id;
-    return;
-  }
+function activateProfile(profile) {
   if (restTimer.interval || restTimer.finished) stopTimer();
   timerPresetSeconds = "";
-  openDialogs.forEach((dialog) => closeDialog(dialog));
-  profileRegistry.activeProfileId = nextProfile.id;
-  activeProfile = nextProfile;
-  storageKey = activeProfile.dataKey;
+  sessionSaveFailed = false;
+  profileRegistry.activeProfileId = profile.id;
+  activeProfile = profile;
+  storageKey = profile.dataKey;
   saveProfileRegistry();
   initializeActiveProfileData();
   selectedCalendarDate = localDateKey();
@@ -2356,6 +2403,102 @@ function switchProfile(profileId) {
   window.scrollTo(0, 0);
 }
 
+function switchProfile(profileId) {
+  const nextProfile = profileRegistry.profiles.find((profile) => profile.id === profileId);
+  if (!nextProfile || nextProfile.id === activeProfile?.id) return;
+  const openDialogs = [...document.querySelectorAll(".dialog-backdrop:not([hidden])")];
+  const bodyForm = document.querySelector("#body-form");
+  const bodyDate = bodyForm.elements.date.value || localDateKey();
+  const savedBody = data.daily[bodyDate] || {};
+  const unsaved = bodyForm.elements.weight.value !== String(savedBody.weight || "")
+    || bodyForm.elements.waist.value !== String(savedBody.waist || "");
+  if ((openDialogs.length || unsaved) && !window.confirm("Есть несохранённые изменения. Переключить профиль и отбросить их?")) {
+    renderProfileSelector();
+    return;
+  }
+  if (data.currentSession && sessionSaveFailed && !saveSessionDraft()) {
+    renderProfileSelector();
+    return;
+  }
+  openDialogs.forEach(closeDialog);
+  activateProfile(nextProfile);
+}
+
+let pendingNewProfile = null;
+let creatingProfile = false;
+
+function openNewProfile(backup = null) {
+  if (creatingProfile) return;
+  const storedPreset = backup?.profilePreset;
+  const oldProfile = legacyProfiles.find((profile) => profile.id === backup?.profileId);
+  const presetId = backup?.trainingMode === "free" ? "free"
+    : Object.hasOwn(workoutPlanPresets, storedPreset) && storedPreset !== "free" ? storedPreset : oldProfile?.presetId || "starter";
+  try {
+    pendingNewProfile = backup ? { snapshot: validateImportedBackup(backup, workoutPlanPresets[presetId]),
+      presetId, avatar: backup.profileAvatar ?? oldProfile?.avatar } : null;
+  } catch (error) {
+    showToast(error.message || "Не удалось прочитать данные профиля.");
+    return;
+  }
+  const form = document.querySelector("#new-profile-form");
+  form.reset();
+  form.elements.profileName.value = typeof backup?.profileName === "string" ? backup.profileName.trim().slice(0, 60) : "";
+  document.querySelector("#new-profile-title").textContent = backup ? "Восстановить в новый профиль" : "Создать профиль";
+  document.querySelector("#new-profile-options").hidden = Boolean(backup);
+  const status = document.querySelector("#new-profile-status");
+  status.textContent = backup ? `Тренировок в копии: ${pendingNewProfile.snapshot.sessions.length}. Данные других профилей сохранятся.` : "";
+  showDialog("new-profile-dialog");
+}
+
+async function submitNewProfile(event) {
+  event.preventDefault();
+  if (creatingProfile) return;
+  const form = event.currentTarget;
+  const name = form.elements.profileName.value.trim() || "Мой профиль";
+  const imported = pendingNewProfile;
+  const presetId = imported?.presetId || form.elements.trainingMode.value;
+  const suffix = crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(18))]
+    .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const id = "local-" + suffix;
+  const profile = normalizedLocalProfile({ id, name, presetId, avatar: imported?.avatar });
+  const snapshot = imported?.snapshot || { ...structuredClone(defaultData), planVersion: 2,
+    trainingMode: presetId === "free" ? "free" : "program", plans: structuredClone(workoutPlanPresets[presetId]) };
+  const button = form.querySelector('[type="submit"]');
+  const status = document.querySelector("#new-profile-status");
+  if (data.currentSession && sessionSaveFailed && !saveSessionDraft()) return;
+  creatingProfile = button.disabled = true;
+  try {
+    if (useIndexedData) await RitmData.createProfile(profile, snapshot);
+    else {
+      localStorage.setItem(profile.dataKey, JSON.stringify(snapshot));
+      try {
+        localStorage.setItem(profileRegistryKey, JSON.stringify({
+          profiles: [...profileRegistry.profiles, profile], activeProfileId: profile.id,
+        }));
+      } catch (error) {
+        localStorage.removeItem(profile.dataKey);
+        throw error;
+      }
+    }
+    profileRegistry.profiles.push(profile);
+    pendingNewProfile = null;
+    closeDialog(document.querySelector("#new-profile-dialog"));
+    activateProfile(profile);
+    if (!imported && presetId === "free") {
+      showView("plan");
+      openPlanEditor("A");
+    } else {
+      document.querySelector("#start-workout, #build-first-workout")?.focus({ preventScroll: true });
+    }
+    if (imported) showToast("Копия восстановлена в новый профиль.");
+  } catch (error) {
+    console.error("Ritm: could not create profile", error);
+    status.textContent = "Не удалось сохранить профиль. Проверь свободное место и повтори.";
+  } finally {
+    creatingProfile = button.disabled = false;
+  }
+}
+
 function applyTheme(theme) {
   const dark = theme === "dark";
   document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -2367,7 +2510,46 @@ function applyTheme(theme) {
   try { window.RitmTimer?.setDarkTheme?.(dark); } catch {}
 }
 
+function bindGuide() {
+  const guide = document.querySelector("#guide-dialog");
+  const steps = [...guide.querySelectorAll(".guide-step")];
+  const progress = guide.querySelector("#guide-progress");
+  const previous = guide.querySelector("#guide-prev");
+  const next = guide.querySelector("#guide-next");
+  let current = 0;
+
+  function showStep(index) {
+    current = index;
+    steps.forEach((step, position) => { step.hidden = position !== index; });
+    progress.textContent = `Шаг ${index + 1} из ${steps.length}`;
+    previous.disabled = index === 0;
+    next.textContent = index === steps.length - 1 ? "Готово" : "Далее";
+    guide.querySelector(".guide-dialog").scrollTop = 0;
+  }
+
+  for (const button of document.querySelectorAll("[data-open-guide]")) {
+    button.addEventListener("click", () => {
+      showStep(0);
+      showDialog("guide-dialog");
+    });
+  }
+
+  previous.addEventListener("click", () => {
+    showStep(current - 1);
+    steps[current].querySelector("h3").focus({ preventScroll: true });
+  });
+  next.addEventListener("click", () => {
+    if (current === steps.length - 1) {
+      closeDialog(guide);
+      return;
+    }
+    showStep(current + 1);
+    steps[current].querySelector("h3").focus({ preventScroll: true });
+  });
+}
+
 function bindEvents() {
+  bindGuide();
   RitmCalendar.bind({
     context: scheduleContext,
     progress: programCycleProgress,
@@ -2408,6 +2590,18 @@ function bindEvents() {
     try { localStorage.setItem("ritm-theme", theme); } catch { showToast("Не удалось сохранить тему на этом устройстве."); }
   });
   document.querySelector("#profile-switcher").addEventListener("change", (event) => switchProfile(event.currentTarget.value));
+  document.querySelector("#new-profile-form").addEventListener("submit", submitNewProfile);
+  document.querySelector("#add-profile").addEventListener("click", () => openNewProfile());
+  for (const button of document.querySelectorAll("[data-profile-start]")) {
+    button.addEventListener("click", () => {
+      openNewProfile();
+      document.querySelector("#new-profile-form").elements.trainingMode.value = button.dataset.profileStart;
+    });
+  }
+  for (const button of document.querySelectorAll("[data-import-new-profile]")) {
+    button.addEventListener("click", () => document.querySelector("#new-profile-backup-input").click());
+  }
+  document.querySelector("#new-profile-backup-input").addEventListener("change", importDataFile);
   document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => {
     const view = button.dataset.view;
     showView(view);
@@ -2468,6 +2662,11 @@ function bindEvents() {
     }
     if (RitmSchedule.occupiedDates(scheduleContext(), new Set([values.id])).has(values.date)) {
       error.textContent = "На эту дату уже назначено занятие или есть запись о тренировке.";
+      error.hidden = false;
+      return;
+    }
+    if (!["A", "B"].includes(values.workout) || !workoutPlans[values.workout].exercises.length) {
+      error.textContent = "Сначала добавь упражнения в эту тренировку.";
       error.hidden = false;
       return;
     }
@@ -2542,6 +2741,11 @@ function bindEvents() {
     }
     closeDialog(document.querySelector("#plan-editor-dialog"));
     renderPlan();
+    if (data.trainingMode === "free") {
+      showView("overview");
+      renderOverview();
+      document.querySelector("#start-workout")?.focus({ preventScroll: true });
+    }
   });
   document.querySelector("#body-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -2617,7 +2821,15 @@ function importDataFile(event) {
   reader.onload = () => {
     try {
       const backup = JSON.parse(String(reader.result || ""));
+      if (input.id === "new-profile-backup-input") {
+        if (!backup || typeof backup !== "object" || Array.isArray(backup)) throw new Error("Файл не похож на резервную копию Ритма.");
+        openNewProfile(backup);
+        return;
+      }
       const imported = validateImportedBackup(backup);
+      if (imported.trainingMode !== data.trainingMode) {
+        throw new Error("В копии другой тип плана. Импортируй её в новый профиль.");
+      }
       const sourceProfile = backup.profileName ? ` из профиля «${backup.profileName}»` : "";
       if (!window.confirm(`Восстановить копию${sourceProfile} в профиль «${activeProfile.name}»? Данные этого профиля на устройстве будут заменены.`)) return;
       const previousData = data;
@@ -2646,7 +2858,7 @@ function importDataFile(event) {
 }
 
 function exportData() {
-  const backup = { format: "ritm-backup", version: RitmData.backupVersion, profileId: activeProfile.id, profileName: activeProfile.name, exportedAt: new Date().toISOString(), sessions: data.sessions, currentSession: data.currentSession, daily: data.daily, scheduled: data.scheduled, plans: data.plans, exerciseLibrary: data.exerciseLibrary, programCycle: data.programCycle, weeklyGoal: weeklyGoal() };
+  const backup = { format: "ritm-backup", version: RitmData.backupVersion, profileId: activeProfile.id, profileName: activeProfile.name, profileAvatar: activeProfile.avatar, profilePreset: activeProfile.presetId, trainingMode: data.trainingMode, exportedAt: new Date().toISOString(), sessions: data.sessions, currentSession: data.currentSession, daily: data.daily, scheduled: data.scheduled, plans: data.plans, exerciseLibrary: data.exerciseLibrary, programCycle: data.programCycle, weeklyGoal: weeklyGoal() };
   const contents = JSON.stringify(backup, null, 2);
   if (window.AndroidBackup) {
   window.AndroidBackup.save(contents, `ritm-${activeProfile.id}-backup-${localDateKey()}.json`);
@@ -2667,7 +2879,8 @@ async function initializeApp() {
   catch (error) { catalogWarning = true; console.warn("Ritm: базовый каталог недоступен", error); }
   try {
     await RitmData.initialize(profileRegistry.profiles, () => structuredClone(defaultData),
-      (snapshot, profile) => validateImportedBackup(snapshot, workoutPlanPresets[profile.presetId] || defaultWorkoutPlans));
+      (snapshot, profile) => validateImportedBackup(snapshot, workoutPlanPresets[profile.presetId] || starterWorkoutPlans),
+      (row) => normalizedLocalProfile(row) || legacyProfiles.find((profile) => profile.id === row.id));
     useIndexedData = true;
   } catch (error) {
     if (error.name === "SecurityError" || error.name === "NotSupportedError" || typeof indexedDB === "undefined") {
@@ -2675,10 +2888,22 @@ async function initializeApp() {
       console.warn("Ritm: используется локальный режим совместимости", error);
     } else throw error;
   }
-  initializeActiveProfileData();
+  if (!activeProfile) {
+    activeProfile = profileRegistry.profiles[0] || null;
+    if (activeProfile) {
+      profileRegistry.activeProfileId = activeProfile.id;
+      saveProfileRegistry();
+    }
+  }
+  if (activeProfile) {
+    storageKey = activeProfile.dataKey;
+    initializeActiveProfileData();
+  }
   applyTheme(document.documentElement.dataset.theme);
   renderProfileSelector();
   bindEvents();
+  for (const button of document.querySelectorAll("#first-start button")) button.disabled = false;
+  if (!activeProfile) return;
   renderOverview();
   if (data.currentSession) restoreNativeRestTimer();
   if (dataLoadWarning) showToast("Локальные данные повреждены. Если у тебя есть JSON-копия, восстанови её через кнопку внизу страницы.");
@@ -2695,6 +2920,11 @@ initializeApp().catch((error) => {
   detail.textContent = "Обнови страницу. Если открыто несколько вкладок «Ритма», закрой остальные.";
   panel.append(title, detail);
   document.querySelector(".app-shell").querySelectorAll("button, select").forEach((control) => { control.disabled = true; });
+  if (!activeProfile) {
+    document.querySelector("#first-start-title").textContent = title.textContent;
+    document.querySelector("#first-start .panel-description").textContent = detail.textContent;
+    document.querySelector(".first-start-actions").hidden = true;
+  }
 });
 
 const iosInstallHelp = document.querySelector("#ios-install-help");

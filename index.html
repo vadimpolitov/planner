@@ -10,9 +10,9 @@
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <title>Ритм — планировщик тренировок</title>
     <script>try { document.documentElement.dataset.theme = localStorage.getItem("ritm-theme") === "dark" ? "dark" : "light"; } catch { document.documentElement.dataset.theme = "light"; }</script>
-    <link rel="stylesheet" href="style.css?v=4.7" />
+    <link rel="stylesheet" href="style.css?v=4.9" />
   </head>
-  <body>
+  <body class="needs-profile">
     <div class="app-shell">
       <aside class="sidebar">
         <a class="brand" href="#overview" aria-label="Ритм — главная">
@@ -31,14 +31,26 @@
           <span class="note-icon">✳</span>
           <p>Шесть недель устойчивой работы. Шаг за шагом.</p>
         </div>
-        <div class="profile" id="active-profile-badge"><span class="avatar" id="profile-avatar">В</span><span><strong id="profile-name">План Вадима</strong><small>Личные тренировки</small></span></div>
+        <div class="profile" id="active-profile-badge"><span class="avatar" id="profile-avatar">Р</span><span><strong id="profile-name">Ритм</strong><small>Личные тренировки</small></span></div>
       </aside>
 
       <main class="main-content">
         <header class="topbar">
           <div><span class="today-label" id="today-label"></span><span class="topbar-caption">Тренировочный дневник</span></div>
-          <div class="topbar-actions"><label class="profile-switcher"><span>Профиль</span><select id="profile-switcher" aria-label="Активный профиль"></select></label><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Тёмная тема" aria-pressed="false" title="Тёмная тема"><span id="theme-icon" aria-hidden="true">☾</span></button><button class="quiet-button" id="today-button" type="button">Сегодня <span>⌄</span></button></div>
+          <div class="topbar-actions"><label class="profile-switcher"><span>Профиль</span><select id="profile-switcher" aria-label="Активный профиль"></select></label><button class="secondary-button profile-add" id="add-profile" type="button" aria-label="Добавить профиль" title="Добавить профиль">+</button><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Тёмная тема" aria-pressed="false" title="Тёмная тема"><span id="theme-icon" aria-hidden="true">☾</span></button><button class="quiet-button" id="today-button" type="button">Сегодня <span>⌄</span></button></div>
         </header>
+
+        <section id="first-start" class="panel first-start" aria-labelledby="first-start-title">
+          <p class="eyebrow">ДНЕВНИК ТРЕНИРОВОК</p>
+          <h1 id="first-start-title">Начни вести свой «Ритм»</h1>
+          <p class="panel-description">План и результаты сохраняются на этом устройстве.</p>
+          <div class="first-start-actions">
+            <button class="primary-button" type="button" disabled data-profile-start="starter">Выбрать базовую программу</button>
+            <button class="secondary-button" type="button" disabled data-profile-start="free">Создать свою тренировку</button>
+            <button class="secondary-button" type="button" disabled data-import-new-profile>Восстановить из копии</button>
+            <button class="text-button" type="button" disabled data-open-guide>Как пользоваться «Ритмом»</button>
+          </div>
+        </section>
 
         <section class="view active" id="view-overview" aria-labelledby="page-title">
           <div class="page-heading character-heading">
@@ -46,6 +58,7 @@
             <div id="overview-character" class="character-slot"></div>
           </div>
           <section class="panel workout-panel" id="workout-panel"></section>
+          <button class="text-button overview-guide" type="button" data-open-guide>Как пользоваться «Ритмом»</button>
           <div class="week-strip" id="week-strip" aria-label="Дни этой недели"></div>
           <section class="panel program-progress" id="program-progress" aria-label="Прогресс программы"></section>
           <section class="panel rhythm-panel" id="rhythm-progress" aria-label="Прогресс за неделю"></section>
@@ -54,7 +67,7 @@
         </section>
 
         <section class="view" id="view-plan" aria-labelledby="plan-title">
-          <div class="page-heading"><div><p class="eyebrow">6 НЕДЕЛЬ · 3 СИЛОВЫЕ В НЕДЕЛЮ</p><h1 id="plan-title">План тренировок</h1><p class="subheading">В течение 6 недель чередуй 3 тренировки: неделя 1 — А–Б–А, неделя 2 — Б–А–Б. Между тренировками оставляй 1–2 дня отдыха.</p></div><button class="secondary-button" id="open-catalog" type="button">Справочник упражнений</button></div>
+          <div class="page-heading"><div><p class="eyebrow" id="plan-program-heading">6 НЕДЕЛЬ · 3 СИЛОВЫЕ В НЕДЕЛЮ</p><h1 id="plan-title">План тренировок</h1><p class="subheading" id="plan-program-description">В течение 6 недель чередуй 3 тренировки: неделя 1 — А–Б–А, неделя 2 — Б–А–Б. Между тренировками оставляй 1–2 дня отдыха.</p></div><button class="secondary-button" id="open-catalog" type="button">Справочник упражнений</button></div>
           <div class="plan-notice"><span>✳</span><p><strong>Перед каждой силовой:</strong> 5–7 минут лёгкого кардио и 2–4 разминочных подхода первого упражнения. Разминка не входит в рабочие подходы.</p></div>
           <div class="plan-cards" id="plan-cards"></div>
           <div class="plan-footer" id="plan-guidance"></div>
@@ -65,7 +78,7 @@
           <button class="back-button" id="catalog-back" type="button">← К плану тренировок</button>
           <div class="page-heading"><div><h1 id="catalog-title" tabindex="-1">Справочник упражнений</h1><p class="subheading">Техника, мышцы и варианты замены.</p></div></div>
           <section class="panel catalog-controls" aria-label="Поиск и фильтры">
-            <label class="catalog-search">Поиск упражнения<input type="search" id="catalog-query" placeholder="Например, тяга или гантели" autocomplete="off" /></label>
+            <label class="catalog-search">Поиск упражнения<input type="search" id="catalog-query" inputmode="search" enterkeyhint="search" placeholder="Например, тяга или гантели" autocomplete="off" /></label>
             <details class="catalog-filters">
               <summary>Фильтры <span id="catalog-filter-count" hidden></span></summary>
               <p class="catalog-hint">Внутри группы достаточно одного совпадения. Разные группы фильтров применяются вместе.</p>
@@ -78,7 +91,7 @@
         </section>
 
         <section class="view" id="view-calendar" aria-labelledby="calendar-title">
-          <div class="page-heading"><div><p class="eyebrow">ТВОЙ РИТМ · 6 НЕДЕЛЬ</p><h1 id="calendar-title">Календарь тренировок</h1><p class="subheading">Запланируй одно занятие или распредели программу по дням недели.</p></div><div class="calendar-actions"><button class="primary-button calendar-add" id="generate-schedule" type="button">Запланировать программу</button><button class="secondary-button" id="add-schedule" type="button">Добавить занятие</button></div></div>
+          <div class="page-heading"><div><p class="eyebrow" id="calendar-program-heading">ТВОЙ РИТМ · 6 НЕДЕЛЬ</p><h1 id="calendar-title">Календарь тренировок</h1><p class="subheading" id="calendar-description">Запланируй одно занятие или распредели программу по дням недели.</p></div><div class="calendar-actions"><button class="primary-button calendar-add" id="generate-schedule" type="button">Запланировать программу</button><button class="secondary-button" id="add-schedule" type="button">Добавить занятие</button></div></div>
           <div id="schedule-overdue" class="panel schedule-overdue" hidden></div>
           <div class="calendar-layout">
             <section class="panel calendar-panel">
@@ -138,7 +151,7 @@
           </div>
           <div id="session-content"></div>
         </section>
-        <footer class="app-footer"><span>ритм<span class="brand-dot">.</span></span><span>Данные хранятся на этом устройстве</span><div class="backup-actions"><button type="button" id="export-button">Скачать резервную копию</button><button type="button" id="import-button">Восстановить из копии</button><input id="backup-import-input" type="file" accept=".json,application/json" hidden /></div><span id="import-status" class="import-status" role="status" aria-live="polite"></span><p id="ios-install-help" class="ios-install-help" hidden>На iPhone: в Safari нажми «Поделиться» → «На экран Домой».</p></footer>
+        <footer class="app-footer"><span>ритм<span class="brand-dot">.</span></span><span>Данные хранятся на этом устройстве</span><div class="backup-actions"><button type="button" id="export-button">Скачать резервную копию</button><button type="button" data-import-new-profile>Импортировать копию в новый профиль</button><button type="button" id="import-button">Заменить данные текущего профиля из копии</button><input id="backup-import-input" type="file" accept=".json,application/json" hidden /></div><span id="import-status" class="import-status" role="status" aria-live="polite"></span><p id="ios-install-help" class="ios-install-help" hidden>На iPhone: в Safari нажми «Поделиться» → «На экран Домой».</p></footer>
       </main>
     </div>
     <div class="dialog-backdrop" id="workout-result-dialog" hidden>
@@ -295,13 +308,75 @@
         <div class="dialog-actions"><button class="secondary-button" type="button" data-close-dialog="finish-dialog">Вернуться к тренировке</button><button class="primary-button" id="save-partial-workout" type="button">Сохранить как неполную</button></div>
       </section>
     </div>
+
+    <div class="dialog-backdrop" id="new-profile-dialog" hidden>
+      <section class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="new-profile-title">
+        <button class="dialog-close" type="button" data-close-dialog="new-profile-dialog" aria-label="Закрыть">×</button>
+        <h2 id="new-profile-title">Создать профиль</h2>
+        <form class="dialog-form" id="new-profile-form">
+          <label>Имя профиля<input name="profileName" maxlength="60" placeholder="Мой профиль" /></label>
+          <label id="new-profile-options">Как начать<select name="trainingMode">
+            <option value="starter">Базовая программа А/Б</option><option value="free">Своя тренировка</option>
+          </select></label>
+          <p id="new-profile-status" class="form-status" role="status"></p>
+          <div class="dialog-actions">
+            <button type="button" data-close-dialog="new-profile-dialog" class="secondary-button">Отмена</button>
+            <button type="submit" class="primary-button">Сохранить профиль</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="dialog-backdrop" id="guide-dialog" hidden>
+      <section class="app-dialog guide-dialog" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+        <button class="dialog-close" type="button" data-close-dialog="guide-dialog" aria-label="Закрыть гайд">×</button>
+        <h2 id="guide-title">Гайд по «Ритму»</h2>
+        <p class="guide-progress" id="guide-progress"></p>
+
+        <section class="guide-step" aria-labelledby="guide-step-plan">
+          <h3 id="guide-step-plan" tabindex="-1">Выбери, с чего начать</h3>
+          <p>Профиль хранит твой план, тренировки и замеры. На первом экране можно выбрать базовую программу А/Б, собрать свою тренировку или восстановить резервную копию.</p>
+          <p>Чтобы изменить упражнения, подходы или отдых, открой <strong>«План тренировок»</strong>. Там же есть <strong>«Справочник упражнений»</strong> с техникой и вариантами замены.</p>
+        </section>
+
+        <section class="guide-step" aria-labelledby="guide-step-workout" hidden>
+          <h3 id="guide-step-workout" tabindex="-1">Запиши подход и запусти отдых</h3>
+          <p>На <strong>«Обзоре»</strong> нажми <strong>«Начать тренировку»</strong>. Введи вес и повторы. Для двух гантелей укажи их общий вес, а для подхода без дополнительного веса введи <strong>0 кг</strong>.</p>
+          <p>Галочка рядом с подходом запускает таймер. Когда заполнишь вес и повторы во всех подходах, упражнение отметится как выполненное. В конце нажми <strong>«Завершить тренировку»</strong>, чтобы сохранить её в истории.</p>
+        </section>
+
+        <section class="guide-step" aria-labelledby="guide-step-schedule" hidden>
+          <h3 id="guide-step-schedule" tabindex="-1">Распредели тренировки по дням</h3>
+          <p>В <strong>«Календаре»</strong> можно добавить отдельное занятие. Если у тебя программа А/Б, выбери <strong>«Запланировать программу»</strong>, укажи дату старта и дни недели.</p>
+          <p>При переносе сначала увидишь новые даты. Изменения вступят в силу после сохранения.</p>
+        </section>
+
+        <section class="guide-step" aria-labelledby="guide-step-progress" hidden>
+          <h3 id="guide-step-progress" tabindex="-1">Посмотри прогресс</h3>
+          <p>В <strong>«Показателях»</strong> можно записать вес и талию. После первого замера появится график.</p>
+          <p>Открой <strong>«Историю»</strong>, чтобы посмотреть прошлые подходы, исправить запись или скопировать отчёт для ИИ-тренера.</p>
+        </section>
+
+        <section class="guide-step" aria-labelledby="guide-step-backup" hidden>
+          <h3 id="guide-step-backup" tabindex="-1">Сохрани резервную копию</h3>
+          <p>Внизу страницы нажми <strong>«Скачать резервную копию»</strong>. В файле будут план, история, замеры, расписание и черновик текущего профиля. Если профилей несколько, скачай копию каждого.</p>
+          <p>На новом телефоне выбери <strong>«Восстановить из копии»</strong>. Если там уже есть записи, используй <strong>«Импортировать копию в новый профиль»</strong>.</p>
+        </section>
+
+        <div class="dialog-actions guide-actions">
+          <button class="secondary-button" type="button" id="guide-prev" disabled>Назад</button>
+          <button class="primary-button" type="button" id="guide-next">Далее</button>
+        </div>
+      </section>
+    </div>
+    <input id="new-profile-backup-input" type="file" accept=".json,application/json" hidden />
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="data/catalog.js?v=1"></script>
-    <script src="data/storage.js?v=2"></script>
+    <script src="data/storage.js?v=3"></script>
     <script src="data/schedule.js?v=1"></script>
     <script src="data/exercise-reference.js?v=1"></script>
-    <script src="exercise-library.js?v=1"></script>
+    <script src="exercise-library.js?v=2"></script>
     <script src="schedule-calendar.js?v=1"></script>
-    <script src="script.js?v=4.7"></script>
+    <script src="script.js?v=4.9"></script>
   </body>
 </html>

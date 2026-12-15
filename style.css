@@ -1491,3 +1491,27 @@ input[data-set-field][aria-invalid="true"] { border-color: var(--danger); outlin
     visibility: hidden;
   }
 }
+
+/* Local profile setup */
+.first-start { display: none; }
+.needs-profile .first-start { display: block; max-width: 38rem; margin: max(var(--space-6), env(safe-area-inset-top)) auto; }
+.needs-profile :is(.sidebar, .topbar, .view, .app-footer) { display: none; }
+.needs-profile .main-content { width: min(100%, 56rem); margin-inline: auto; }
+.first-start h1 { margin-block: var(--space-2); font-size: var(--text-title); }
+.first-start-actions { display: grid; gap: var(--space-2); margin-top: var(--space-6); }
+.first-start-actions button { min-height: var(--size-workout-touch); justify-content: center; }
+.profile-add { flex: 0 0 auto; min-width: var(--size-touch); padding-inline: var(--space-2); }
+@media (max-width: 660px) {
+  .topbar-actions { flex-wrap: wrap; }
+  .profile-switcher select { max-width: 12rem; }
+}
+
+/* In-app guide */
+.overview-guide { margin: 0 0 var(--space-3); padding-inline: var(--space-2); }
+.guide-dialog h2 { padding-inline-end: var(--size-touch); }
+.guide-progress { margin: var(--space-2) 0 var(--space-4); color: var(--muted); font-size: var(--text-label); }
+.guide-step h3 { margin: 0 0 var(--space-3); color: var(--ink); font-size: var(--text-card); }
+.guide-step p { margin: 0 0 var(--space-3); color: var(--muted); line-height: 1.55; }
+.guide-step strong { color: var(--ink); }
+.guide-actions { position: static; justify-content: space-between; padding: 0; background: transparent; }
+.guide-actions button { min-height: var(--size-touch); }
