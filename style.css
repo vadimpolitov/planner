@@ -1515,3 +1515,18 @@ input[data-set-field][aria-invalid="true"] { border-color: var(--danger); outlin
 .guide-step strong { color: var(--ink); }
 .guide-actions { position: static; justify-content: space-between; padding: 0; background: transparent; }
 .guide-actions button { min-height: var(--size-touch); }
+
+/* Backup and recovery */
+.storage-failed .app-shell { display: none; }
+.storage-failed .storage-recovery { display: block; max-width: 38rem; margin: var(--space-6) auto; }
+@media (max-width: 660px) {
+  .storage-failed .storage-recovery { margin-inline: var(--space-4); }
+}
+.backup-preview { padding: var(--space-3); border-radius: var(--radius-control); background: var(--surface-soft); }
+.backup-preview dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); margin: 0; font-size: var(--text-label); }
+.backup-preview dt { color: var(--muted); }
+.backup-preview dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+#reset-profile-dialog .dialog-actions, #replace-backup-dialog .dialog-actions { position: static; }
+.profile-recovery { margin-block-end: var(--space-4); }
+.profile-recovery h2 { margin: 0 0 var(--space-2); }
+.profile-recovery .first-start-actions { margin-top: var(--space-3); }

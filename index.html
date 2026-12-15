@@ -10,9 +10,17 @@
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <title>Ритм — планировщик тренировок</title>
     <script>try { document.documentElement.dataset.theme = localStorage.getItem("ritm-theme") === "dark" ? "dark" : "light"; } catch { document.documentElement.dataset.theme = "light"; }</script>
-    <link rel="stylesheet" href="style.css?v=4.9" />
+    <link rel="stylesheet" href="style.css?v=5.0" />
   </head>
   <body class="needs-profile">
+    <main id="storage-recovery" class="panel first-start storage-recovery" aria-labelledby="storage-recovery-title" hidden>
+      <h1 id="storage-recovery-title" tabindex="-1">Не удалось открыть хранилище</h1>
+      <p class="panel-description">Закрой другие вкладки «Ритма» и попробуй снова. Если есть резервная копия, открой её и восстанови в новый профиль.</p>
+      <div class="first-start-actions">
+        <button type="button" class="primary-button" id="retry-storage">Попробовать снова</button>
+        <button type="button" class="secondary-button" data-import-new-profile>Восстановить из копии</button>
+      </div>
+    </main>
     <div class="app-shell">
       <aside class="sidebar">
         <a class="brand" href="#overview" aria-label="Ритм — главная">
@@ -57,6 +65,15 @@
             <div><p class="eyebrow">ТВОЙ РИТМ</p><h1 id="page-title">Планируй. Тренируйся. Расти.</h1><p class="subheading">Стабильность важнее идеальной недели. Отмечай, что получилось.</p></div>
             <div id="overview-character" class="character-slot"></div>
           </div>
+          <section class="panel profile-recovery" id="profile-recovery" aria-labelledby="profile-recovery-title" hidden>
+            <h2 id="profile-recovery-title">Этот профиль требует восстановления</h2>
+            <p class="panel-description">Пока профиль открыт в режиме чтения. Скачай доступные данные или выбери копию для восстановления.</p>
+            <div class="first-start-actions">
+              <button type="button" class="secondary-button" id="export-recovery-profile">Скачать доступные данные</button>
+              <button type="button" class="secondary-button" id="replace-recovery-profile">Восстановить этот профиль</button>
+              <button type="button" class="secondary-button" data-import-new-profile>Восстановить в новый профиль</button>
+            </div>
+          </section>
           <section class="panel workout-panel" id="workout-panel"></section>
           <button class="text-button overview-guide" type="button" data-open-guide>Как пользоваться «Ритмом»</button>
           <div class="week-strip" id="week-strip" aria-label="Дни этой недели"></div>
@@ -151,7 +168,7 @@
           </div>
           <div id="session-content"></div>
         </section>
-        <footer class="app-footer"><span>ритм<span class="brand-dot">.</span></span><span>Данные хранятся на этом устройстве</span><div class="backup-actions"><button type="button" id="export-button">Скачать резервную копию</button><button type="button" data-import-new-profile>Импортировать копию в новый профиль</button><button type="button" id="import-button">Заменить данные текущего профиля из копии</button><input id="backup-import-input" type="file" accept=".json,application/json" hidden /></div><span id="import-status" class="import-status" role="status" aria-live="polite"></span><p id="ios-install-help" class="ios-install-help" hidden>На iPhone: в Safari нажми «Поделиться» → «На экран Домой».</p></footer>
+        <footer class="app-footer"><span>ритм<span class="brand-dot">.</span></span><span>Данные хранятся на этом устройстве</span><div class="backup-actions"><button type="button" id="export-button">Скачать резервную копию</button><button type="button" data-import-new-profile>Импортировать копию в новый профиль</button><button type="button" id="import-button">Заменить данные текущего профиля из копии</button><button type="button" id="reset-profile">Сбросить данные этого профиля</button><input id="backup-import-input" type="file" accept=".json,application/json" hidden /></div><span id="import-status" class="import-status" role="status" aria-live="polite"></span><p id="ios-install-help" class="ios-install-help" hidden>На iPhone: в Safari нажми «Поделиться» → «На экран Домой».</p></footer>
       </main>
     </div>
     <div class="dialog-backdrop" id="workout-result-dialog" hidden>
@@ -318,6 +335,7 @@
           <label id="new-profile-options">Как начать<select name="trainingMode">
             <option value="starter">Базовая программа А/Б</option><option value="free">Своя тренировка</option>
           </select></label>
+          <div class="backup-preview" id="new-profile-preview" hidden></div>
           <p id="new-profile-status" class="form-status" role="status"></p>
           <div class="dialog-actions">
             <button type="button" data-close-dialog="new-profile-dialog" class="secondary-button">Отмена</button>
@@ -369,14 +387,42 @@
         </div>
       </section>
     </div>
+
+    <div class="dialog-backdrop" id="replace-backup-dialog" hidden>
+      <section class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="replace-backup-title">
+        <h2 id="replace-backup-title">Предпросмотр копии</h2>
+        <div id="replace-backup-preview" class="backup-preview"></div>
+        <p id="replace-backup-destination"></p>
+        <p id="replace-backup-status" role="status"></p>
+        <div class="dialog-actions">
+          <button type="button" class="secondary-button" data-close-dialog="replace-backup-dialog">Отмена</button>
+          <button type="button" class="danger-button" id="confirm-replace-backup">Заменить данные профиля</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="dialog-backdrop" id="reset-profile-dialog" hidden>
+      <section class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="reset-profile-title" aria-describedby="reset-profile-description">
+        <h2 id="reset-profile-title">Сбросить данные профиля?</h2>
+        <p id="reset-profile-description"></p>
+        <p>Имя и аватар профиля сохранятся. Другие профили и скачанные файлы копий сохранятся.</p>
+        <p id="reset-profile-status" role="status"></p>
+        <div class="dialog-actions">
+          <button type="button" class="secondary-button" id="export-before-reset">Скачать копию</button>
+          <button type="button" class="secondary-button" data-close-dialog="reset-profile-dialog">Отмена</button>
+          <button type="button" class="danger-button" id="confirm-reset-profile">Сбросить данные</button>
+        </div>
+      </section>
+    </div>
+
     <input id="new-profile-backup-input" type="file" accept=".json,application/json" hidden />
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="data/catalog.js?v=1"></script>
-    <script src="data/storage.js?v=3"></script>
+    <script src="data/storage.js?v=4"></script>
     <script src="data/schedule.js?v=1"></script>
     <script src="data/exercise-reference.js?v=1"></script>
     <script src="exercise-library.js?v=2"></script>
     <script src="schedule-calendar.js?v=1"></script>
-    <script src="script.js?v=4.9"></script>
+    <script src="script.js?v=5.0"></script>
   </body>
 </html>

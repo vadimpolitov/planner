@@ -172,9 +172,105 @@ const RitmData = (() => {
     }
   }
 
+  function journalChanges(base, snapshot) {
+    const changes = {};
+    for (const [key, value] of Object.entries(snapshot)) {
+      if (key === "sessions") {
+        const old = base.sessions || [];
+        const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+        let start = 0, end = 0;
+        while (start < old.length && start < value.length && same(old[start], value[start])) start++;
+        while (end < old.length - start && end < value.length - start
+            && same(old[old.length - 1 - end], value[value.length - 1 - end])) end++;
+        if (start !== old.length || start !== value.length) {
+          changes.sessions = [start, old.length - start - end, value.slice(start, value.length - end)];
+        }
+      } else if (JSON.stringify(value) !== JSON.stringify(base[key])) {
+        changes[key] = value;
+      }
+    }
+    const removed = Object.keys(base).filter((key) => !Object.hasOwn(snapshot, key));
+    return { changes, removed };
+  }
+
+  function applyJournalChanges(snapshot, patch) {
+    const restored = { ...snapshot };
+    for (const key of patch.removed) delete restored[key];
+    for (const [key, value] of Object.entries(patch.changes)) {
+      if (key === "sessions") {
+        const [start, count, replacement] = value;
+        restored.sessions = [...restored.sessions.slice(0, start), ...replacement, ...restored.sessions.slice(start + count)];
+      } else if (key !== "__proto__") {
+        restored[key] = value;
+      }
+    }
+    return restored;
+  }
+
+  function journalToken(raw) {
+    try { return JSON.parse(raw)?.token || (raw === null ? null : "invalid"); }
+    catch { return "invalid"; }
+  }
+
   function readJournal(profile) {
     const raw = localStorage.getItem(pendingKey(profile));
     return raw === null ? null : JSON.parse(raw);
+  }
+
+  function cleanReplacedProfile(state, previousJournal) {
+    try {
+      if (localStorage.getItem(pendingKey(state.profile)) === previousJournal) {
+        localStorage.setItem(pendingKey(state.profile), JSON.stringify({ token: state.token }));
+      }
+      localStorage.removeItem(state.profile.dataKey);
+    } catch (error) {
+      console.warn("Ritm: profile cleanup deferred", error);
+    }
+  }
+
+  async function replaceProfile(profile, snapshot) {
+    const state = work.get(profile.id);
+    if (!state || state.replacing) throw new Error("Профиль сейчас недоступен. Повтори попытку.");
+    const raw = localStorage.getItem(pendingKey(profile));
+    const previous = journalToken(raw);
+    if (state.recovery ? raw !== state.problemJournal : previous !== null && previous !== state.head
+        && previous !== state.discardedJournal) {
+      throw new Error("Профиль изменён в другой вкладке. Обнови страницу.");
+    }
+    const token = crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+    const rows = partition(profile.id, snapshot);
+    const allowed = [state.token, state.inFlight].filter(Boolean);
+    state.replacing = true;
+    try {
+      await transaction("readwrite", (tx, done, abort) => {
+        const table = tx.objectStore("metadata");
+        const query = table.get(profile.id);
+        query.onsuccess = () => {
+          if (!allowed.includes(query.result?.token) || localStorage.getItem(pendingKey(profile)) !== raw) {
+            abort(new Error("Профиль изменён в другой вкладке. Обнови страницу."));
+            return;
+          }
+          readRows(tx, profile.id, (current) => {
+            try {
+              if (localStorage.getItem(pendingKey(profile)) !== raw) throw new Error("Профиль изменён в другой вкладке. Обнови страницу.");
+              writeRows(tx, profile.id, rows, current);
+              table.put({ ...query.result, token, extras: rows.extras, warning: false, discardedJournal: previous,
+                discardLegacy: true });
+            } catch (error) { abort(error); }
+          });
+        };
+      });
+      Object.assign(state, { snapshot, committed: snapshot, warning: false, recovery: false, problemJournal: null,
+        token, head: token, pending: null, inFlight: null, discardedJournal: previous });
+      cleanReplacedProfile(state, raw);
+    } finally {
+      state.replacing = false;
+      flush(state);
+    }
+  }
+
+  async function openForRecovery() {
+    if (!db) db = await open(indexedDB);
   }
 
   function readLegacy(profile, defaults, validate) {
@@ -199,7 +295,7 @@ const RitmData = (() => {
       tx.objectStore("metadata").add({ profileId: profile.id, token, extras: rows.extras,
         warning: false, schemaVersion: version, legacyImported: false });
     });
-    work.set(profile.id, { snapshot: structuredClone(snapshot), token, head: token,
+    work.set(profile.id, { snapshot: structuredClone(snapshot), committed: structuredClone(snapshot), token, head: token,
       pending: null, flushing: false, warning: false, profile });
   }
 
@@ -231,8 +327,12 @@ const RitmData = (() => {
                 const state = request.result;
                 try {
                   records.set(profile.id, { snapshot: assemble(state.extras, rows),
-                    token: state.token, warning: state.warning, profile });
-                } catch (error) { abort(error); }
+                    token: state.token, warning: state.warning, discardedJournal: state.discardedJournal,
+                    discardLegacy: state.discardLegacy, profile });
+                } catch (error) {
+                  console.warn("Ritm: profile data could not be opened", error);
+                  records.set(profile.id, { snapshot: defaults(), token: state.token, warning: true, profile });
+                }
               });
               return;
             }
@@ -252,17 +352,29 @@ const RitmData = (() => {
       state.head = state.token;
       state.pending = null;
       state.flushing = false;
-      const journal = readJournal(state.profile);
-      if (journal && journal.token !== state.token) {
-        if (!journal.snapshot) {
-          // A different tab committed after this tab read IndexedDB.
-          throw new Error("Профиль обновлён в другой вкладке. Обнови страницу.");
+      state.committed = state.snapshot;
+      const raw = localStorage.getItem(pendingKey(state.profile));
+      const previous = journalToken(raw);
+      if (state.discardLegacy && (previous === null || previous === state.discardedJournal || previous === state.token)) {
+        cleanReplacedProfile(state, raw);
+      } else if (previous !== null && previous !== state.token) {
+        try {
+          const journal = JSON.parse(raw);
+          if (!Array.isArray(journal?.parents) || !journal.parents.includes(state.token)) {
+            throw new Error("Журнал профиля не совпадает с базой.");
+          }
+          const patch = journal.patches?.find((item) => item.parent === state.token);
+          const snapshot = journal.snapshot || (patch && applyJournalChanges(state.snapshot, patch));
+          validate(snapshot, state.profile);
+          state.snapshot = snapshot;
+          if (journal.repaired) state.warning = false;
+          state.head = journal.token;
+          state.pending = { ...journal, snapshot };
+        } catch (error) {
+          state.warning = state.recovery = true;
+          state.problemJournal = raw;
+          console.warn("Ritm: profile journal needs recovery", error);
         }
-        if (!journal.parents.includes(state.token)) throw new Error("Обнови страницу, чтобы восстановить последнюю запись профиля.");
-        state.snapshot = journal.snapshot;
-        if (journal.repaired) state.warning = false;
-        state.head = journal.token;
-        state.pending = journal;
       }
       work.set(state.profile.id, state);
     }
@@ -270,10 +382,11 @@ const RitmData = (() => {
   }
 
   function flush(state) {
-    if (state.flushing || !state.pending) return;
+    if (state.flushing || state.replacing || !state.pending) return;
     const entry = state.pending;
     state.flushing = true;
     state.inFlight = entry.token;
+    state.inFlightSnapshot = entry.snapshot;
     transaction("readwrite", (tx, done, abort) => {
       const table = tx.objectStore("metadata");
       const checked = table.get(state.profile.id);
@@ -294,18 +407,21 @@ const RitmData = (() => {
       };
     }).then(() => {
       state.token = entry.token;
+      state.committed = entry.snapshot;
       if (state.pending === entry) state.pending = null;
       try {
-        if (readJournal(state.profile)?.token === entry.token) {
+        if (!state.replacing && readJournal(state.profile)?.token === entry.token) {
           localStorage.setItem(pendingKey(state.profile), JSON.stringify({ token: entry.token }));
         }
       } catch (error) { console.warn("Ritm: journal cleanup deferred", error); }
       state.flushing = false;
       state.inFlight = null;
+      state.inFlightSnapshot = null;
       flush(state);
     }).catch((error) => {
       state.flushing = false;
       state.inFlight = null;
+      state.inFlightSnapshot = null;
       console.warn("Ritm: the durable journal will be retried", error);
     });
   }
@@ -317,21 +433,27 @@ const RitmData = (() => {
 
   function save(profile, snapshot, repaired = false) {
     const state = work.get(profile.id);
-    if (!state) throw new Error("Хранилище профиля недоступно.");
+    if (!state || state.replacing || state.recovery) throw new Error("Хранилище профиля недоступно.");
     const serialized = JSON.stringify(snapshot);
     if (JSON.stringify(state.snapshot) === serialized && !repaired) {
       flush(state);
       return;
     }
-    const stored = readJournal(profile);
-    if ((stored?.token ?? state.token) !== state.head) {
+    const stored = journalToken(localStorage.getItem(pendingKey(profile)));
+    if ((stored ?? state.token) !== state.head && !(stored === state.discardedJournal && state.head === state.token)) {
       throw new Error("Профиль изменён в другой вкладке. Обнови страницу перед сохранением.");
     }
     const token = crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
     const parents = state.inFlight ? [state.token, state.inFlight] : [state.token];
     const payload = JSON.parse(serialized);
     const entry = { token, parents, snapshot: payload, repaired: repaired || Boolean(state.pending?.repaired) };
-    localStorage.setItem(pendingKey(profile), JSON.stringify(entry));
+    let journal = entry;
+    if (serialized.length > 1024 * 1024) {
+      const patches = [{ parent: state.token, ...journalChanges(state.committed, payload) }];
+      if (state.inFlight) patches.push({ parent: state.inFlight, ...journalChanges(state.inFlightSnapshot, payload) });
+      journal = { token, parents, repaired: entry.repaired, patches };
+    }
+    localStorage.setItem(pendingKey(profile), JSON.stringify(journal));
     state.head = token;
     state.snapshot = payload;
     if (entry.repaired) state.warning = false;
@@ -339,5 +461,5 @@ const RitmData = (() => {
     flush(state);
   }
 
-  return { initialize, createProfile, load, save, backupVersion, validWorkoutWeight, quarterKg };
+  return { initialize, openForRecovery, createProfile, replaceProfile, load, save, backupVersion, validWorkoutWeight, quarterKg };
 })();

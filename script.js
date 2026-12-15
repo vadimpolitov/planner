@@ -223,7 +223,7 @@ let dataLoadWarning = false;
 let useIndexedData = false;
 let data = structuredClone(defaultData);
 
-function initializeActiveProfileData() {
+function initializeActiveProfileData(persist = true) {
   dataLoadWarning = false;
   activePlanDefaults = workoutPlanPresets[activeProfile.presetId] || starterWorkoutPlans;
   data = loadData();
@@ -250,7 +250,7 @@ function initializeActiveProfileData() {
   data.planVersion = 2;
   data.currentSession = normalizeCurrentSession(data.currentSession, workoutPlans);
   data.programCycle = normalizeProgramCycle(data.programCycle, data.sessions);
-  if (!dataLoadWarning) saveData();
+  if (persist && !dataLoadWarning) saveData();
 }
 
 const dialogReturnFocus = new WeakMap();
@@ -444,15 +444,19 @@ function normalizeCurrentSession(draft, plans) {
   };
 }
 
-function validateImportedBackup(raw, defaultPlans = activePlanDefaults) {
+function validateImportedBackup(raw, defaultPlans = activePlanDefaults, strict = false) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Array.isArray(raw.sessions)
       || !raw.daily || typeof raw.daily !== "object" || Array.isArray(raw.daily)) {
     throw new Error("Файл не похож на резервную копию Ритма.");
   }
+  if (strict && raw.format !== undefined && raw.format !== "ritm-backup") {
+    throw new Error("Этот файл не является копией «Ритма».");
+  }
   if (raw.version !== undefined && ![1, RitmData.backupVersion].includes(raw.version)) {
     throw new Error("Версия резервной копии пока не поддерживается.");
   }
-  const plans = raw.plans ? structuredClone(raw.plans) : structuredClone(defaultPlans);
+  const sourcePlans = raw.plans || defaultPlans;
+  const plans = { A: structuredClone(sourcePlans.A), B: structuredClone(sourcePlans.B) };
   for (const type of ["A", "B"]) {
     const plan = plans[type];
     if (!plan || !Array.isArray(plan.exercises) || (raw.trainingMode !== "free" && !plan.exercises.length)) throw new Error(`В копии отсутствует план тренировки ${type}.`);
@@ -504,6 +508,33 @@ function validateImportedBackup(raw, defaultPlans = activePlanDefaults) {
   for (const [date, entry] of Object.entries(raw.daily)) {
     if (!isValidDateKey(date) || !entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("Ежедневные записи в копии повреждены.");
   }
+  if (strict) {
+    const validNumber = (value, range) => value === undefined || value === null || value === ""
+      || ((typeof value === "number" || (typeof value === "string" && value.trim()))
+        && Number.isFinite(Number(value)) && range(Number(value)));
+    const validSet = (set) => Boolean(set) && typeof set === "object" && !Array.isArray(set)
+      && validNumber(set.weight, (value) => value >= 0)
+      && validNumber(set.reps, (value) => Number.isInteger(value) && value >= 0 && value <= 100)
+      && (set.pairWeights == null || (Array.isArray(set.pairWeights) && set.pairWeights.length === 2
+        && set.pairWeights.every((weight) => validNumber(weight, (value) => value >= 0))));
+    const checkSets = (entry) => Array.isArray(entry?.sets) && entry.sets.every(validSet);
+    raw.sessions.forEach((session, index) => {
+      if (!session.entries.every(checkSets)) throw new Error("Некорректный вес или повторы в тренировке № " + (index + 1) + ".");
+      if (session.discomfortNote != null && typeof session.discomfortNote !== "string") {
+        throw new Error("Некорректная заметка в тренировке № " + (index + 1) + ".");
+      }
+    });
+    for (const [date, entry] of Object.entries(raw.daily)) {
+      if (!validNumber(entry.weight, (value) => value > 0) || !validNumber(entry.waist, (value) => value > 0)) {
+        throw new Error("Некорректный замер за " + date + ".");
+      }
+    }
+    if (raw.currentSession && (!isValidDateKey(raw.currentSession.date)
+        || !Array.isArray(raw.currentSession.entries) || !raw.currentSession.entries.every(checkSets)
+        || !normalizeCurrentSession(raw.currentSession, plans))) {
+      throw new Error("Черновик тренировки повреждён.");
+    }
+  }
   const imported = {
     ...structuredClone(defaultData),
     sessions: structuredClone(raw.sessions),
@@ -531,8 +562,11 @@ function showDialog(id) {
 }
 
 function closeDialog(backdrop) {
-  if (!backdrop) return;
+  if (!backdrop || backupBusy || (creatingProfile && backdrop.id === "new-profile-dialog")) return;
   backdrop.hidden = true;
+  if (backdrop.id === "new-profile-dialog") pendingNewProfile = null;
+  if (backdrop.id === "replace-backup-dialog") pendingReplacement = null;
+  if (backdrop.id === "reset-profile-dialog") resetTarget = null;
   const returnTarget = dialogReturnFocus.get(backdrop);
   if (returnTarget?.isConnected) returnTarget.focus();
 }
@@ -891,6 +925,7 @@ function showWorkoutResult(session) {
 
 function renderOverview() {
   renderHeader();
+  document.querySelector("#profile-recovery").hidden = !dataLoadWarning;
   const character = document.querySelector("#overview-character");
   character.innerHTML = characterMarkup("welcome", "character-hero");
   character.parentElement.classList.toggle("character-heading", Boolean(activeProfile.avatar));
@@ -2379,7 +2414,7 @@ function renderProfileSelector() {
   document.body.classList.toggle("needs-profile", !activeProfile);
 }
 
-function activateProfile(profile) {
+function activateProfile(profile, persist = true) {
   if (restTimer.interval || restTimer.finished) stopTimer();
   timerPresetSeconds = "";
   sessionSaveFailed = false;
@@ -2387,7 +2422,7 @@ function activateProfile(profile) {
   activeProfile = profile;
   storageKey = profile.dataKey;
   saveProfileRegistry();
-  initializeActiveProfileData();
+  initializeActiveProfileData(persist);
   selectedCalendarDate = localDateKey();
   calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   selectedEditorWorkout = "A";
@@ -2405,7 +2440,7 @@ function activateProfile(profile) {
 
 function switchProfile(profileId) {
   const nextProfile = profileRegistry.profiles.find((profile) => profile.id === profileId);
-  if (!nextProfile || nextProfile.id === activeProfile?.id) return;
+  if (!nextProfile || nextProfile.id === activeProfile?.id || backupBusy || creatingProfile) { renderProfileSelector(); return; }
   const openDialogs = [...document.querySelectorAll(".dialog-backdrop:not([hidden])")];
   const bodyForm = document.querySelector("#body-form");
   const bodyDate = bodyForm.elements.date.value || localDateKey();
@@ -2434,7 +2469,7 @@ function openNewProfile(backup = null) {
   const presetId = backup?.trainingMode === "free" ? "free"
     : Object.hasOwn(workoutPlanPresets, storedPreset) && storedPreset !== "free" ? storedPreset : oldProfile?.presetId || "starter";
   try {
-    pendingNewProfile = backup ? { snapshot: validateImportedBackup(backup, workoutPlanPresets[presetId]),
+    pendingNewProfile = backup ? { snapshot: validateImportedBackup(backup, workoutPlanPresets[presetId], true),
       presetId, avatar: backup.profileAvatar ?? oldProfile?.avatar } : null;
   } catch (error) {
     showToast(error.message || "Не удалось прочитать данные профиля.");
@@ -2445,14 +2480,18 @@ function openNewProfile(backup = null) {
   form.elements.profileName.value = typeof backup?.profileName === "string" ? backup.profileName.trim().slice(0, 60) : "";
   document.querySelector("#new-profile-title").textContent = backup ? "Восстановить в новый профиль" : "Создать профиль";
   document.querySelector("#new-profile-options").hidden = Boolean(backup);
+  const preview = document.querySelector("#new-profile-preview");
+  preview.hidden = !backup;
+  if (backup) renderBackupPreview(preview, backup, pendingNewProfile.snapshot);
   const status = document.querySelector("#new-profile-status");
-  status.textContent = backup ? `Тренировок в копии: ${pendingNewProfile.snapshot.sessions.length}. Данные других профилей сохранятся.` : "";
+  status.textContent = backup ? "Копия будет добавлена как отдельный профиль." : "";
+  form.querySelector('[type="submit"]').textContent = backup ? "Импортировать профиль" : "Сохранить профиль";
   showDialog("new-profile-dialog");
 }
 
 async function submitNewProfile(event) {
   event.preventDefault();
-  if (creatingProfile) return;
+  if (creatingProfile || backupBusy) return;
   const form = event.currentTarget;
   const name = form.elements.profileName.value.trim() || "Мой профиль";
   const imported = pendingNewProfile;
@@ -2468,6 +2507,15 @@ async function submitNewProfile(event) {
   if (data.currentSession && sessionSaveFailed && !saveSessionDraft()) return;
   creatingProfile = button.disabled = true;
   try {
+    if (storageFailed) {
+      await RitmData.openForRecovery();
+      await RitmData.createProfile(profile, snapshot);
+      profileRegistry.profiles.push(profile);
+      profileRegistry.activeProfileId = profile.id;
+      saveProfileRegistry();
+      window.location.reload();
+      return;
+    }
     if (useIndexedData) await RitmData.createProfile(profile, snapshot);
     else {
       localStorage.setItem(profile.dataKey, JSON.stringify(snapshot));
@@ -2482,8 +2530,9 @@ async function submitNewProfile(event) {
     }
     profileRegistry.profiles.push(profile);
     pendingNewProfile = null;
+    creatingProfile = false;
     closeDialog(document.querySelector("#new-profile-dialog"));
-    activateProfile(profile);
+    activateProfile(profile, false);
     if (!imported && presetId === "free") {
       showView("plan");
       openPlanEditor("A");
@@ -2493,7 +2542,9 @@ async function submitNewProfile(event) {
     if (imported) showToast("Копия восстановлена в новый профиль.");
   } catch (error) {
     console.error("Ritm: could not create profile", error);
-    status.textContent = "Не удалось сохранить профиль. Проверь свободное место и повтори.";
+    status.textContent = storageFailed
+      ? "Хранилище пока недоступно. Закрой другие вкладки, проверь свободное место и повтори."
+      : "Не удалось сохранить профиль. Проверь свободное место и повтори.";
   } finally {
     creatingProfile = button.disabled = false;
   }
@@ -2590,7 +2641,6 @@ function bindEvents() {
     try { localStorage.setItem("ritm-theme", theme); } catch { showToast("Не удалось сохранить тему на этом устройстве."); }
   });
   document.querySelector("#profile-switcher").addEventListener("change", (event) => switchProfile(event.currentTarget.value));
-  document.querySelector("#new-profile-form").addEventListener("submit", submitNewProfile);
   document.querySelector("#add-profile").addEventListener("click", () => openNewProfile());
   for (const button of document.querySelectorAll("[data-profile-start]")) {
     button.addEventListener("click", () => {
@@ -2598,10 +2648,6 @@ function bindEvents() {
       document.querySelector("#new-profile-form").elements.trainingMode.value = button.dataset.profileStart;
     });
   }
-  for (const button of document.querySelectorAll("[data-import-new-profile]")) {
-    button.addEventListener("click", () => document.querySelector("#new-profile-backup-input").click());
-  }
-  document.querySelector("#new-profile-backup-input").addEventListener("change", importDataFile);
   document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => {
     const view = button.dataset.view;
     showView(view);
@@ -2675,8 +2721,6 @@ function bindEvents() {
     if (!commitSchedule([...data.scheduled.filter((x) => x.id !== item.id), item], item.date)) return;
     closeDialog(document.querySelector("#schedule-dialog"));
   });
-  document.querySelectorAll("[data-close-dialog]").forEach((b) => b.addEventListener("click", () => closeDialog(document.querySelector(`#${b.dataset.closeDialog}`))));
-  bindDialogKeyboardControls();
   document.querySelector("#value-picker-prev").addEventListener("click", () => document.querySelector("#value-picker-options").scrollBy({ left: -220, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }));
   document.querySelector("#value-picker-next").addEventListener("click", () => document.querySelector("#value-picker-options").scrollBy({ left: 220, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }));
   document.querySelector("#add-exercise").addEventListener("click", () => {
@@ -2802,69 +2846,147 @@ function bindEvents() {
     document.querySelectorAll(".history-tab").forEach((tab) => tab.classList.toggle("active", tab === button));
     renderHistory();
   }));
-  document.querySelector("#export-button").addEventListener("click", exportData);
-  document.querySelector("#import-button").addEventListener("click", () => document.querySelector("#backup-import-input").click());
-  document.querySelector("#backup-import-input").addEventListener("change", importDataFile);
 }
 
-function importDataFile(event) {
+let pendingReplacement = null;
+let resetTarget = null;
+let backupBusy = false;
+let importSequence = 0;
+let storageFailed = false;
+const backupMaxBytes = 32 * 1024 * 1024;
+
+function renderBackupPreview(container, backup, snapshot) {
+  const formatDay = (day) => formatDate(day, { day: "numeric", month: "long", year: "numeric" });
+  const dates = snapshot.sessions.map((session) => session.date).sort();
+  const period = !dates.length ? "Записей пока нет"
+    : dates[0] === dates.at(-1) ? formatDay(dates[0]) : formatDay(dates[0]) + " — " + formatDay(dates.at(-1));
+  const measurements = Object.values(snapshot.daily).filter((entry) => Number(entry.weight) > 0 || Number(entry.waist) > 0).length;
+  const exportedAt = typeof backup.exportedAt === "string" ? new Date(backup.exportedAt) : null;
+  const list = document.createElement("dl");
+  const fields = [
+    ["Профиль в копии", typeof backup.profileName === "string" && backup.profileName.trim() ? backup.profileName.trim().slice(0, 60) : "Без имени"],
+    ["Дата копии", exportedAt && !Number.isNaN(exportedAt.getTime()) ? exportedAt.toLocaleDateString("ru-RU") : "Не указана"],
+    ["Тренировки", snapshot.sessions.length],
+    ["Период", period],
+    ["Записи с замерами", measurements],
+    ["Записи календаря", snapshot.scheduled.length],
+    ["Упражнения в плане", Object.values(snapshot.plans).reduce((sum, plan) => sum + plan.exercises.length, 0)],
+    ["Черновик", snapshot.currentSession ? "Есть" : "Нет"],
+  ];
+  for (const [label, value] of fields) {
+    const term = document.createElement("dt"), description = document.createElement("dd");
+    term.textContent = label;
+    description.textContent = value;
+    list.append(term, description);
+  }
+  container.replaceChildren(list);
+  container.hidden = false;
+}
+
+async function importDataFile(event) {
   const input = event.currentTarget;
   const file = input.files?.[0];
+  const target = input.id === "backup-import-input" ? activeProfile : null;
   input.value = "";
-  if (!file) return;
-  if (file.size > 5 * 1024 * 1024) {
-    showToast("Файл слишком большой. Максимальный размер копии — 5 МБ.");
+  if (!file || backupBusy || creatingProfile) return;
+  if (file.size > backupMaxBytes) {
+    showToast("Файл слишком большой. Максимальный размер копии — 32 МБ.");
     return;
   }
-  const reader = new FileReader();
-  reader.onerror = () => showToast("Не удалось прочитать файл резервной копии.");
-  reader.onload = () => {
-    try {
-      const backup = JSON.parse(String(reader.result || ""));
-      if (input.id === "new-profile-backup-input") {
-        if (!backup || typeof backup !== "object" || Array.isArray(backup)) throw new Error("Файл не похож на резервную копию Ритма.");
-        openNewProfile(backup);
-        return;
-      }
-      const imported = validateImportedBackup(backup);
-      if (imported.trainingMode !== data.trainingMode) {
-        throw new Error("В копии другой тип плана. Импортируй её в новый профиль.");
-      }
-      const sourceProfile = backup.profileName ? ` из профиля «${backup.profileName}»` : "";
-      if (!window.confirm(`Восстановить копию${sourceProfile} в профиль «${activeProfile.name}»? Данные этого профиля на устройстве будут заменены.`)) return;
-      const previousData = data;
-      const previousPlans = workoutPlans;
-      data = imported;
-      workoutPlans = data.plans;
-      if (!saveData(true)) {
-        data = previousData;
-        workoutPlans = previousPlans;
-        return;
-      }
-      document.querySelector("#import-status").textContent = "Копия восстановлена.";
-      renderPlan();
-      renderCalendar();
-      renderBodyMetrics();
-      renderHistory();
-      showView("overview");
-      renderOverview();
-      window.scrollTo(0, 0);
-      showToast("Резервная копия восстановлена");
-    } catch (error) {
-      showToast(error instanceof SyntaxError ? "Файл не является корректным JSON." : (error.message || "Не удалось восстановить копию."));
+  const attempt = ++importSequence;
+  try {
+    const backup = JSON.parse(await file.text());
+    if (attempt !== importSequence) return;
+    if (!backup || typeof backup !== "object" || Array.isArray(backup)) throw new Error("Файл не похож на резервную копию Ритма.");
+    if (!target || storageFailed) {
+      openNewProfile(backup);
+      return;
     }
-  };
-  reader.readAsText(file);
+    if (activeProfile?.id !== target.id) throw new Error("Профиль изменился. Выбери файл ещё раз.");
+    const snapshot = validateImportedBackup(backup, workoutPlanPresets[target.presetId], true);
+    if (snapshot.trainingMode !== data.trainingMode) {
+      throw new Error("В копии другой тип плана. Импортируй её в новый профиль.");
+    }
+    pendingReplacement = { target, snapshot };
+    renderBackupPreview(document.querySelector("#replace-backup-preview"), backup, snapshot);
+    document.querySelector("#replace-backup-destination").textContent = "Копия заменит все данные профиля «" + target.name + "».";
+    document.querySelector("#replace-backup-status").textContent = "";
+    showDialog("replace-backup-dialog");
+  } catch (error) {
+    if (attempt === importSequence) showToast(error instanceof SyntaxError ? "Файл не является корректным JSON." : (error.message || "Не удалось открыть копию."));
+  }
+}
+
+async function commitProfileBackup(dialogId, target, snapshot, success) {
+  if (!target || activeProfile?.id !== target.id || backupBusy || creatingProfile) return;
+  const dialog = document.getElementById(dialogId);
+  const buttons = [...dialog.querySelectorAll("button")];
+  const status = dialog.querySelector('[role="status"]');
+  backupBusy = true;
+  buttons.forEach((button) => { button.disabled = true; });
+  try {
+    if (useIndexedData) await RitmData.replaceProfile(target, snapshot);
+    else localStorage.setItem(target.dataKey, JSON.stringify(snapshot));
+    pendingReplacement = resetTarget = null;
+    backupBusy = false;
+    closeDialog(dialog);
+    activateProfile(target, false);
+    showToast(success);
+  } catch (error) {
+    status.textContent = error.message || "Не удалось записать данные. Повтори попытку.";
+  } finally {
+    backupBusy = false;
+    buttons.forEach((button) => { button.disabled = false; });
+  }
+}
+
+function bindBackupActions() {
+  for (const button of document.querySelectorAll("[data-import-new-profile]")) {
+    button.addEventListener("click", () => document.querySelector("#new-profile-backup-input").click());
+  }
+  document.querySelector("#new-profile-backup-input").addEventListener("change", importDataFile);
+  document.querySelector("#new-profile-form").addEventListener("submit", submitNewProfile);
+  document.querySelector("#import-button").addEventListener("click", () => document.querySelector("#backup-import-input").click());
+  document.querySelector("#backup-import-input").addEventListener("change", importDataFile);
+  document.querySelector("#export-button").addEventListener("click", exportData);
+  document.querySelector("#export-before-reset").addEventListener("click", exportData);
+  document.querySelector("#export-recovery-profile").addEventListener("click", exportData);
+  document.querySelector("#replace-recovery-profile").addEventListener("click", () => document.querySelector("#backup-import-input").click());
+  document.querySelector("#retry-storage").addEventListener("click", () => window.location.reload());
+  document.querySelector("#reset-profile").addEventListener("click", () => {
+    if (!activeProfile || backupBusy || creatingProfile) return;
+    resetTarget = activeProfile;
+    document.querySelector("#reset-profile-status").textContent = "";
+    document.querySelector("#reset-profile-description").textContent = "Из профиля «" + resetTarget.name
+      + "» будут удалены история, замеры, расписание, черновик, свои упражнения и изменения плана. Это действие нельзя отменить.";
+    showDialog("reset-profile-dialog");
+  });
+  document.querySelector("#confirm-reset-profile").addEventListener("click", () => {
+    if (!resetTarget) return;
+    const plans = structuredClone(workoutPlanPresets[resetTarget.presetId]);
+    const snapshot = { ...structuredClone(defaultData), planVersion: 2, trainingMode: data.trainingMode,
+      plans, exerciseLibrary: mergeExerciseLibrary([], plans), programCycle: createProgramCycle([]), weeklyGoal: 3 };
+    commitProfileBackup("reset-profile-dialog", resetTarget, snapshot, "Данные профиля сброшены.");
+  });
+  document.querySelector("#confirm-replace-backup").addEventListener("click", () => {
+    if (!pendingReplacement) return;
+    const { target, snapshot } = pendingReplacement;
+    commitProfileBackup("replace-backup-dialog", target, snapshot, "Резервная копия восстановлена.");
+  });
 }
 
 function exportData() {
   const backup = { format: "ritm-backup", version: RitmData.backupVersion, profileId: activeProfile.id, profileName: activeProfile.name, profileAvatar: activeProfile.avatar, profilePreset: activeProfile.presetId, trainingMode: data.trainingMode, exportedAt: new Date().toISOString(), sessions: data.sessions, currentSession: data.currentSession, daily: data.daily, scheduled: data.scheduled, plans: data.plans, exerciseLibrary: data.exerciseLibrary, programCycle: data.programCycle, weeklyGoal: weeklyGoal() };
-  const contents = JSON.stringify(backup, null, 2);
-  if (window.AndroidBackup) {
-  window.AndroidBackup.save(contents, `ritm-${activeProfile.id}-backup-${localDateKey()}.json`);
+  const contents = JSON.stringify(backup);
+  const blob = new Blob([contents], { type: "application/json" });
+  if (blob.size > backupMaxBytes) {
+    showToast("Не удалось создать копию: архив превысил 32 МБ.");
     return;
   }
-  const blob = new Blob([contents], { type: "application/json" });
+  if (window.AndroidBackup) {
+    window.AndroidBackup.save(contents, `ritm-${activeProfile.id}-backup-${localDateKey()}.json`);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -2906,25 +3028,20 @@ async function initializeApp() {
   if (!activeProfile) return;
   renderOverview();
   if (data.currentSession) restoreNativeRestTimer();
-  if (dataLoadWarning) showToast("Локальные данные повреждены. Если у тебя есть JSON-копия, восстанови её через кнопку внизу страницы.");
-  else if (catalogWarning && location.protocol !== "file:") showToast("Базовый каталог пока недоступен. Твои упражнения сохранены.");
+  if (!dataLoadWarning && catalogWarning && location.protocol !== "file:") showToast("Базовый каталог пока недоступен. Твои упражнения сохранены.");
 }
+
+bindBackupActions();
+document.querySelectorAll("[data-close-dialog]").forEach((button) =>
+  button.addEventListener("click", () => closeDialog(document.getElementById(button.dataset.closeDialog))));
+bindDialogKeyboardControls();
 
 initializeApp().catch((error) => {
   console.error("Ritm: ошибка открытия хранилища", error);
-  const panel = document.querySelector("#workout-panel");
-  panel.replaceChildren();
-  const title = document.createElement("h2");
-  title.textContent = "Не удалось открыть хранилище";
-  const detail = document.createElement("p");
-  detail.textContent = "Обнови страницу. Если открыто несколько вкладок «Ритма», закрой остальные.";
-  panel.append(title, detail);
-  document.querySelector(".app-shell").querySelectorAll("button, select").forEach((control) => { control.disabled = true; });
-  if (!activeProfile) {
-    document.querySelector("#first-start-title").textContent = title.textContent;
-    document.querySelector("#first-start .panel-description").textContent = detail.textContent;
-    document.querySelector(".first-start-actions").hidden = true;
-  }
+  storageFailed = true;
+  document.body.classList.add("storage-failed");
+  document.querySelector("#storage-recovery").hidden = false;
+  document.querySelector("#storage-recovery-title").focus();
 });
 
 const iosInstallHelp = document.querySelector("#ios-install-help");

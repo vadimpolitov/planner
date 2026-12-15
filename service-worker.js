@@ -1,19 +1,19 @@
-const CACHE_NAME = "ritm-app-shell-v34";
+const CACHE_NAME = "ritm-app-shell-v35";
 const EXERCISE_MEDIA_CACHE = "ritm-exercise-media-v1";
 const CHARACTER_SCENES = ["achievement", "disappointed", "exercise-complete", "measurement", "personal-progress", "rest-complete", "rest", "support", "surprised", "thoughtful", "weekly-goal", "welcome", "workout-complete", "workout-start"];
 const APP_FILES = [
   "./",
   "./index.html",
-  "./style.css?v=4.9",
+  "./style.css?v=5.0",
   "./data/catalog.js?v=1",
-  "./data/storage.js?v=3",
+  "./data/storage.js?v=4",
   "./data/schedule.js?v=1",
   "./seeds/exercises.json?v=1",
   "./seeds/exercises.local.js?v=1",
   "./data/exercise-reference.js?v=1",
   "./exercise-library.js?v=2",
   "./schedule-calendar.js?v=1",
-  "./script.js?v=4.9",
+  "./script.js?v=5.0",
   ...["vadim", "dasha"].flatMap((person) => CHARACTER_SCENES.map((scene) => `./images/frames/${person}/${person}-${scene}.png`)),
   "./manifest.webmanifest",
   "./icons/apple-touch-icon.png",
